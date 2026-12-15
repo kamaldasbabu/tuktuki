@@ -52,7 +52,11 @@ export const api = {
 
   // Transactions
   getTransactions: () => request('/api/transactions'),
+  getTransactionSummary: (month) =>
+    request(`/api/transactions/summary${month ? `?month=${encodeURIComponent(month)}` : ''}`),
   createTransaction: (payload) => request('/api/transactions', { method: 'POST', body: payload }),
+  updateTransaction: (id, payload) =>
+    request(`/api/transactions/${id}`, { method: 'PATCH', body: payload }),
   deleteTransaction: (id) => request(`/api/transactions/${id}`, { method: 'DELETE' }),
 
   // Events

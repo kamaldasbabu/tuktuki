@@ -48,10 +48,31 @@ export async function ensureSchemas() {
       ALTER TABLE diary_entries ADD COLUMN IF NOT EXISTS edit_reason TEXT DEFAULT NULL;
       ALTER TABLE diary_entries ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
 
+      -- Event Store upgrades (matching Task repeat schedule & rich event metadata)
+      ALTER TABLE events ADD COLUMN IF NOT EXISTS end_time VARCHAR(10) NOT NULL DEFAULT '11:00';
+      ALTER TABLE events ADD COLUMN IF NOT EXISTS location VARCHAR(160) NOT NULL DEFAULT '';
+      ALTER TABLE events ADD COLUMN IF NOT EXISTS priority VARCHAR(20) NOT NULL DEFAULT 'Normal';
+      ALTER TABLE events ALTER COLUMN recurrence TYPE VARCHAR(30);
+      ALTER TABLE events ADD COLUMN IF NOT EXISTS repeat_days TEXT[] DEFAULT '{}';
+      ALTER TABLE events ADD COLUMN IF NOT EXISTS reminder_minutes INTEGER NOT NULL DEFAULT 60;
+      ALTER TABLE events ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'Upcoming';
+      ALTER TABLE events ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT '';
+
+      -- Year Planner upgrades (progressive steps, step comments & planner metadata)
+      ALTER TABLE year_goals ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
+      ALTER TABLE year_goals ADD COLUMN IF NOT EXISTS category VARCHAR(60) NOT NULL DEFAULT 'Personal Growth';
+      ALTER TABLE year_goals ALTER COLUMN quarter TYPE VARCHAR(20);
+      ALTER TABLE year_goals ADD COLUMN IF NOT EXISTS target_year INTEGER NOT NULL DEFAULT 2026;
+      ALTER TABLE year_goals ADD COLUMN IF NOT EXISTS target_date DATE DEFAULT NULL;
+      ALTER TABLE year_goals ADD COLUMN IF NOT EXISTS steps JSONB NOT NULL DEFAULT '[]'::jsonb;
+      ALTER TABLE year_goals ADD COLUMN IF NOT EXISTS comments JSONB NOT NULL DEFAULT '[]'::jsonb;
+      ALTER TABLE year_goals ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+
       -- Scope all modules by user_id
       ALTER TABLE tasks ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE CASCADE;
       ALTER TABLE diary_entries ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE CASCADE;
       ALTER TABLE transactions ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE CASCADE;
+      ALTER TABLE transactions ADD COLUMN IF NOT EXISTS task_id INTEGER UNIQUE REFERENCES tasks(id) ON DELETE CASCADE;
       ALTER TABLE events ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE CASCADE;
       ALTER TABLE year_goals ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE CASCADE;
 

@@ -1,0 +1,194 @@
+// ============================================================================
+// LifeLog Prisma Schema
+// ============================================================================
+// Maps cleanly to your existing PostgreSQL tables using @map and @@map
+// so zero existing data is lost during our module-by-module upgrade.
+// ============================================================================
+
+generator client {
+provider = "prisma-client-js"
+}
+
+datasource db {
+provider = "postgresql"
+url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// MODULE 1: USERS (Migrated First!)
+// ============================================================================
+
+model User {
+id           Int       @id @default(autoincrement())
+firstName    String    @map("first_name") @db.VarChar(80)
+lastName     String    @map("last_name") @db.VarChar(80)
+dob          DateTime  @db.Date
+email        String    @unique @db.VarChar(160)
+passwordHash String    @map("password_hash")
+phone        String    @default("") @db.VarChar(25)
+gender       String    @default("Prefer not to say") @db.VarChar(30)
+city         String    @default("") @db.VarChar(100)
+occupation   String    @default("") @db.VarChar(120)
+role         String    @default("user") @db.VarChar(20)
+status       String    @default("active") @db.VarChar(20)
+lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz(6)
+createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+// Relations to user-scoped modules
+tasks        Task[]
+diaryEntries DiaryEntry[]
+transactions Transaction[]
+events       Event[]
+yearGoals    YearGoal[]
+settings     UserSetting[]
+
+@@map("users")
+}
+
+// ============================================================================
+// MODULE 2: TASKS
+// ============================================================================
+
+model Task {
+id         Int      @id @default(autoincrement())
+userId     Int?     @map("user_id")
+name       String   @db.VarChar(160)
+status     String   @default("Plan") @db.VarChar(20)
+taskDate   DateTime @map("task_date") @db.Date
+startTime  String   @default("00:00") @map("start_time") @db.VarChar(10)
+endTime    String   @default("23:59") @map("end_time") @db.VarChar(10)
+spend      Decimal  @default(0) @db.Decimal(12, 2)
+priority   String   @default("Medium") @db.VarChar(20)
+recurrence String   @default("None") @db.VarChar(30)
+repeatDays String[] @default([]) @map("repeat_days")
+isPinned   Boolean  @default(false) @map("is_pinned")
+note       String   @default("")
+createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+user        User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+transaction Transaction?
+
+@@index([userId], map: "idx_tasks_user_id")
+@@map("tasks")
+}
+
+// ============================================================================
+// MODULE 3: DIARY ENTRIES
+// ============================================================================
+
+model DiaryEntry {
+id            Int      @id @default(autoincrement())
+userId        Int?     @map("user_id")
+entryDate     DateTime @map("entry_date") @db.Date
+title         String   @db.VarChar(200)
+mood          String   @default("Calm") @db.VarChar(30)
+tags          String[] @default([])
+content       String
+shouldNotDone String   @default("") @map("should_not_done")
+missedTodo    String   @default("") @map("missed_todo")
+timeLogs      Json     @default("[]") @map("time_logs")
+isLocked      Boolean  @default(true) @map("is_locked")
+isStarred     Boolean  @default(false) @map("is_starred")
+editReason    String?  @map("edit_reason")
+updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+@@index([userId], map: "idx_diary_user_id")
+@@map("diary_entries")
+}
+
+// ============================================================================
+// MODULE 4: TRANSACTIONS (SPEND ANALYZER)
+// ============================================================================
+
+model Transaction {
+id          Int      @id @default(autoincrement())
+userId      Int?     @map("user_id")
+taskId      Int?     @unique @map("task_id")
+txnDate     DateTime @map("txn_date") @db.Date
+type        String   @db.VarChar(20)
+amount      Decimal  @db.Decimal(12, 2)
+category    String   @db.VarChar(80)
+paymentMode String   @default("UPI") @map("payment_mode") @db.VarChar(40)
+note        String   @default("")
+createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+task Task? @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+@@index([userId], map: "idx_transactions_user_id")
+@@map("transactions")
+}
+
+// ============================================================================
+// MODULE 5: EVENTS (EVENT STORE)
+// ============================================================================
+
+model Event {
+id              Int      @id @default(autoincrement())
+userId          Int?     @map("user_id")
+title           String   @db.VarChar(200)
+eventDate       DateTime @map("event_date") @db.Date
+eventTime       String   @default("10:00") @map("event_time") @db.VarChar(10)
+endTime         String   @default("11:00") @map("end_time") @db.VarChar(10)
+category        String   @default("Personal") @db.VarChar(50)
+location        String   @default("") @db.VarChar(160)
+priority        String   @default("Normal") @db.VarChar(20)
+recurrence      String   @default("None") @db.VarChar(30)
+repeatDays      String[] @default([]) @map("repeat_days")
+reminder        Boolean  @default(true)
+reminderMinutes Int      @default(60) @map("reminder_minutes")
+status          String   @default("Upcoming") @db.VarChar(20)
+note            String   @default("")
+createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+@@index([userId], map: "idx_events_user_id")
+@@map("events")
+}
+
+// ============================================================================
+// MODULE 6: YEAR GOALS (YEAR PLANNER)
+// ============================================================================
+
+model YearGoal {
+id          Int       @id @default(autoincrement())
+userId      Int?      @map("user_id")
+title       String    @db.VarChar(220)
+description String    @default("")
+category    String    @default("Personal Growth") @db.VarChar(60)
+quarter     String    @default("Q4") @db.VarChar(20)
+targetYear  Int       @default(2026) @map("target_year")
+targetDate  DateTime? @map("target_date") @db.Date
+progress    Int       @default(0)
+status      String    @default("Not Started") @db.VarChar(30)
+steps       Json      @default("[]")
+comments    Json      @default("[]")
+createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+@@index([userId], map: "idx_goals_user_id")
+@@map("year_goals")
+}
+
+// ============================================================================
+// MODULE 7: USER SETTINGS
+// ============================================================================
+
+model UserSetting {
+userId    Int      @map("user_id")
+key       String   @db.VarChar(60)
+value     Json
+updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+@@id([userId, key])
+@@map("user_settings")
+}

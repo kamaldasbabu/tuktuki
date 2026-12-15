@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { pool } from '../db.js';
+import { prisma } from '../prisma.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'lifelog_dev_secret_change_in_production';
 const TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
@@ -75,28 +75,34 @@ export function verifyToken(token) {
 }
 
 // ============================================================================
-// ROW MAPPER (Never exposes password_hash)
+// ROW MAPPER (Formats Prisma camelCase fields & never exposes passwordHash)
 // ============================================================================
 
-const mapUserRow = (r) => ({
-  id: r.id,
-  firstName: r.first_name,
-  lastName: r.last_name,
-  fullName: `${r.first_name} ${r.last_name}`.trim(),
-  dob: r.dob ? String(r.dob).slice(0, 10) : '',
-  email: r.email,
-  phone: r.phone || '',
-  gender: r.gender || 'Prefer not to say',
-  city: r.city || '',
-  occupation: r.occupation || '',
-  role: r.role || 'user',
-  status: r.status || 'active',
-  lastLoginAt: r.last_login_at,
-  createdAt: r.created_at
+const mapUserRow = (u) => ({
+  id: u.id,
+  firstName: u.firstName,
+  lastName: u.lastName,
+  fullName: `${u.firstName} ${u.lastName}`.trim(),
+  // Prisma returns @db.Date as a UTC midnight Date object, so toISOString().slice(0,10) is exact
+  dob: u.dob instanceof Date ? u.dob.toISOString().slice(0, 10) : String(u.dob || '').slice(0, 10),
+  email: u.email,
+  phone: u.phone || '',
+  gender: u.gender || 'Prefer not to say',
+  city: u.city || '',
+  occupation: u.occupation || '',
+  role: u.role || 'user',
+  status: u.status || 'active',
+  lastLoginAt: u.lastLoginAt,
+  createdAt: u.createdAt
 });
 
+/**
+ * Converts a YYYY-MM-DD string into a UTC midnight Date for Prisma @db.Date columns.
+ */
+const toPrismaDate = (isoDate) => new Date(`${String(isoDate).slice(0, 10)}T00:00:00.000Z`);
+
 // ============================================================================
-// AUTH SERVICE OPERATIONS
+// AUTH SERVICE OPERATIONS (PRISMA ORM)
 // ============================================================================
 
 export async function registerUser({
@@ -113,8 +119,13 @@ export async function registerUser({
 }) {
   const normalizedEmail = String(email).trim().toLowerCase();
 
-  const existing = await pool.query('SELECT id FROM users WHERE LOWER(email) = $1', [normalizedEmail]);
-  if (existing.rows.length > 0) {
+  // Case-insensitive email lookup using Prisma
+  const existing = await prisma.user.findFirst({
+    where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
+    select: { id: true }
+  });
+
+  if (existing) {
     const err = new Error('An account with this email already exists.');
     err.statusCode = 409;
     throw err;
@@ -123,89 +134,95 @@ export async function registerUser({
   const passwordHash = hashPassword(password);
   const safeRole = role === 'admin' ? 'admin' : 'user';
 
-  const { rows } = await pool.query(
-    `INSERT INTO users
-      (first_name, last_name, dob, email, password_hash, phone, gender, city, occupation, role, status, last_login_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'active',NOW())
-     RETURNING *`,
-    [
-      firstName.trim(),
-      lastName.trim(),
-      dob,
-      normalizedEmail,
+  const created = await prisma.user.create({
+    data: {
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      dob: toPrismaDate(dob),
+      email: normalizedEmail,
       passwordHash,
-      String(phone || '').trim(),
-      gender || 'Prefer not to say',
-      String(city || '').trim(),
-      String(occupation || '').trim(),
-      safeRole
-    ]
-  );
+      phone: String(phone || '').trim(),
+      gender: gender || 'Prefer not to say',
+      city: String(city || '').trim(),
+      occupation: String(occupation || '').trim(),
+      role: safeRole,
+      status: 'active',
+      lastLoginAt: new Date()
+    }
+  });
 
-  const user = mapUserRow(rows[0]);
+  const user = mapUserRow(created);
   const token = signToken({ id: user.id, email: user.email, role: user.role });
   return { user, token };
 }
 
 export async function loginUser({ email, password }) {
   const normalizedEmail = String(email).trim().toLowerCase();
-  const { rows } = await pool.query('SELECT * FROM users WHERE LOWER(email) = $1', [normalizedEmail]);
 
-  if (!rows.length) {
+  const row = await prisma.user.findFirst({
+    where: { email: { equals: normalizedEmail, mode: 'insensitive' } }
+  });
+
+  if (!row) {
     const err = new Error('Invalid email or password.');
     err.statusCode = 401;
     throw err;
   }
 
-  const row = rows[0];
   if (row.status !== 'active') {
     const err = new Error(`Account is currently ${row.status}. Please contact an administrator.`);
     err.statusCode = 403;
     throw err;
   }
 
-  const valid = verifyPassword(password, row.password_hash);
+  const valid = verifyPassword(password, row.passwordHash);
   if (!valid) {
     const err = new Error('Invalid email or password.');
     err.statusCode = 401;
     throw err;
   }
 
-  const updated = await pool.query(
-    'UPDATE users SET last_login_at = NOW(), updated_at = NOW() WHERE id = $1 RETURNING *',
-    [row.id]
-  );
+  const updated = await prisma.user.update({
+    where: { id: row.id },
+    data: { lastLoginAt: new Date() }
+  });
 
-  const user = mapUserRow(updated.rows[0]);
+  const user = mapUserRow(updated);
   const token = signToken({ id: user.id, email: user.email, role: user.role });
   return { user, token };
 }
 
 export async function getUserById(id) {
-  const { rows } = await pool.query('SELECT * FROM users WHERE id = $1', [id]);
-  if (!rows.length) return null;
-  return mapUserRow(rows[0]);
+  const row = await prisma.user.findUnique({
+    where: { id: Number(id) }
+  });
+  return row ? mapUserRow(row) : null;
 }
 
 export async function getAllUsersForAdmin() {
-  const { rows } = await pool.query('SELECT * FROM users ORDER BY created_at DESC');
+  const rows = await prisma.user.findMany({
+    orderBy: { createdAt: 'desc' }
+  });
   return rows.map(mapUserRow);
 }
 
 export async function updateUserByAdmin(id, { role, status }) {
-  const { rows } = await pool.query(
-    `UPDATE users
-     SET role = COALESCE($1, role),
-         status = COALESCE($2, status),
-         updated_at = NOW()
-     WHERE id = $3
-     RETURNING *`,
-    [role ?? null, status ?? null, id]
-  );
-  if (!rows.length) {
-    const err = new Error('User not found.');
-    err.statusCode = 404;
+  try {
+    const updated = await prisma.user.update({
+      where: { id: Number(id) },
+      data: {
+        ...(role !== undefined && { role }),
+        ...(status !== undefined && { status })
+      }
+    });
+    return mapUserRow(updated);
+  } catch (err) {
+    // P2025 is Prisma's standard "Record to update not found" error code
+    if (err.code === 'P2025') {
+      const notFound = new Error('User not found.');
+      notFound.statusCode = 404;
+      throw notFound;
+    }
     throw err;
   }
-  return mapUserRow(rows[0]);
 }

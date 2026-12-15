@@ -25,7 +25,10 @@ import {
   Tag,
   BookOpen,
   ShieldAlert,
-  Sparkles
+  Sparkles,
+  Palette,
+  Highlighter,
+  Smile
 } from 'lucide-react';
 import { api } from '../api.js';
 
@@ -83,9 +86,37 @@ const stripHtml = (html) => {
 // RICH TEXT EDITOR SUB-COMPONENT (Zero External Dependencies)
 // ============================================================================
 
+const TEXT_COLORS = [
+  { label: 'Default', value: 'inherit', swatch: '#57534e' },
+  { label: 'Crimson Red', value: '#dc2626', swatch: '#dc2626' },
+  { label: 'Royal Blue', value: '#2563eb', swatch: '#2563eb' },
+  { label: 'Emerald Green', value: '#059669', swatch: '#059669' },
+  { label: 'Amber Gold', value: '#d97706', swatch: '#d97706' },
+  { label: 'Violet Purple', value: '#7c3aed', swatch: '#7c3aed' },
+  { label: 'Pink Rose', value: '#db2777', swatch: '#db2777' }
+];
+
+const HIGHLIGHT_COLORS = [
+  { label: 'Yellow Marker', value: '#fef08a' },
+  { label: 'Mint Marker', value: '#bbf7d0' },
+  { label: 'Sky Marker', value: '#bae6fd' },
+  { label: 'Rose Marker', value: '#fbcfe8' },
+  { label: 'Remove Highlight', value: 'transparent' }
+];
+
+const DIARY_SYMBOLS = [
+  '•', '➤', '★', '☆', '✓', '✔', '✗', '⚡', '📌', '💡', '🔥', '🎯',
+  '⚠', '❤', '₹', '→', '↔', '∞', '😄', '😌', '🙏', '😴', '😣', '🥳',
+  '🤔', '💪', '🌿', '☕', '🌞', '🌙'
+];
+
 function RichTextEditor({ value, onChange, placeholder }) {
   const editorRef = useRef(null);
+  const savedRangeRef = useRef(null);
   const isInternalChange = useRef(false);
+
+  const [openMenu, setOpenMenu] = useState(null); // 'color' | 'highlight' | 'symbol' | null
+  const [customColor, setCustomColor] = useState('#e11d48');
 
   useEffect(() => {
     if (!editorRef.current) return;
@@ -98,23 +129,95 @@ function RichTextEditor({ value, onChange, placeholder }) {
     }
   }, [value]);
 
-  const exec = (command, arg = null) => {
-    editorRef.current?.focus();
-    document.execCommand(command, false, arg);
-    handleInput();
+  // Save the current cursor/text selection inside the editor
+  const saveSelection = () => {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !editorRef.current) return;
+    const range = sel.getRangeAt(0);
+    if (editorRef.current.contains(range.commonAncestorContainer)) {
+      savedRangeRef.current = range.cloneRange();
+    }
   };
 
-  const insertTimestamp = () => {
-    editorRef.current?.focus();
-    const stamp = `<span style="font-weight:700;color:#d97706;">[${getCurrentTimeLabel()}]</span>&nbsp;`;
-    document.execCommand('insertHTML', false, stamp);
-    handleInput();
+  // Restore saved cursor/text selection before running formatting commands
+  const restoreSelection = () => {
+    if (!editorRef.current) return;
+    editorRef.current.focus();
+    const sel = window.getSelection();
+    if (savedRangeRef.current && sel) {
+      sel.removeAllRanges();
+      sel.addRange(savedRangeRef.current);
+    }
   };
 
   const handleInput = () => {
     if (!editorRef.current) return;
     isInternalChange.current = true;
     onChange(editorRef.current.innerHTML);
+    saveSelection();
+  };
+
+  const exec = (command, arg = null) => {
+    restoreSelection();
+    try {
+      document.execCommand('styleWithCSS', false, true);
+    } catch {
+      // Ignore if unsupported
+    }
+    document.execCommand(command, false, arg);
+    handleInput();
+  };
+
+  const applyTextColor = (colorVal) => {
+    restoreSelection();
+    if (colorVal === 'inherit') {
+      document.execCommand('removeFormat', false, null);
+    } else {
+      try {
+        document.execCommand('styleWithCSS', false, true);
+      } catch {
+        // Ignore
+      }
+      document.execCommand('foreColor', false, colorVal);
+    }
+    handleInput();
+    setOpenMenu(null);
+  };
+
+  const applyHighlightColor = (bgVal) => {
+    restoreSelection();
+    try {
+      document.execCommand('styleWithCSS', false, true);
+    } catch {
+      // Ignore
+    }
+    const ok = document.execCommand('hiliteColor', false, bgVal);
+    if (!ok) {
+      document.execCommand('backColor', false, bgVal);
+    }
+    handleInput();
+    setOpenMenu(null);
+  };
+
+  const insertHtmlAtCursor = (html) => {
+    restoreSelection();
+    document.execCommand('insertHTML', false, html);
+    handleInput();
+  };
+
+  const insertTimestamp = () => {
+    const stamp = `<span style="font-weight:700;color:#d97706;">[${getCurrentTimeLabel()}]</span>&nbsp;`;
+    insertHtmlAtCursor(stamp);
+  };
+
+  const insertSymbol = (sym) => {
+    insertHtmlAtCursor(`${sym}&nbsp;`);
+    setOpenMenu(null);
+  };
+
+  const toggleMenu = (menuName) => {
+    saveSelection();
+    setOpenMenu((prev) => (prev === menuName ? null : menuName));
   };
 
   const toolbarButtons = [
@@ -130,9 +233,9 @@ function RichTextEditor({ value, onChange, placeholder }) {
   ];
 
   return (
-    <div className="rounded-xl border border-stone-200 dark:border-stone-700 overflow-hidden bg-white dark:bg-stone-900">
+    <div className="rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 relative">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-1 px-2.5 py-2 bg-stone-50 dark:bg-stone-800/80 border-b border-stone-200 dark:border-stone-700">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-2 bg-stone-50 dark:bg-stone-800/80 border-b border-stone-200 dark:border-stone-700 rounded-t-xl">
         <div className="flex flex-wrap items-center gap-0.5">
           {toolbarButtons.map((btn) => {
             const Icon = btn.icon;
@@ -151,6 +254,165 @@ function RichTextEditor({ value, onChange, placeholder }) {
               </button>
             );
           })}
+
+          <span className="h-4 w-px bg-stone-300 dark:bg-stone-700 mx-1" />
+
+          {/* Text Color Picker Button */}
+          <div className="relative">
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                toggleMenu('color');
+              }}
+              title="Text Color"
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                openMenu === 'color'
+                  ? 'bg-stone-200 dark:bg-stone-700 text-stone-900 dark:text-white'
+                  : 'text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700'
+              }`}
+            >
+              <Palette className="w-4 h-4 text-rose-500" />
+              <span className="hidden sm:inline">Color</span>
+            </button>
+
+            {openMenu === 'color' && (
+              <div
+                onMouseDown={(e) => e.stopPropagation()}
+                className="absolute left-0 mt-1.5 z-30 p-3 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 shadow-xl w-52 space-y-2.5"
+              >
+                <p className="text-[11px] font-bold uppercase tracking-wider text-stone-400">Text Color</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {TEXT_COLORS.map((c) => (
+                    <button
+                      key={c.label}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        applyTextColor(c.value);
+                      }}
+                      title={c.label}
+                      style={{ backgroundColor: c.swatch }}
+                      className="w-6 h-6 rounded-full border border-white dark:border-stone-800 ring-1 ring-stone-300 dark:ring-stone-600 hover:scale-110 transition-transform"
+                    />
+                  ))}
+                </div>
+                <div className="pt-2 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between gap-2">
+                  <span className="text-xs text-stone-500">Custom:</span>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="color"
+                      value={customColor}
+                      onChange={(e) => setCustomColor(e.target.value)}
+                      className="w-6 h-6 rounded cursor-pointer border-0 bg-transparent"
+                    />
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        applyTextColor(customColor);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-stone-900 dark:bg-white text-white dark:text-stone-900 text-[11px] font-semibold"
+                    >
+                      Apply
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Highlight Marker Button */}
+          <div className="relative">
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                toggleMenu('highlight');
+              }}
+              title="Highlight Text"
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                openMenu === 'highlight'
+                  ? 'bg-stone-200 dark:bg-stone-700 text-stone-900 dark:text-white'
+                  : 'text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700'
+              }`}
+            >
+              <Highlighter className="w-4 h-4 text-amber-500" />
+              <span className="hidden sm:inline">Highlight</span>
+            </button>
+
+            {openMenu === 'highlight' && (
+              <div
+                onMouseDown={(e) => e.stopPropagation()}
+                className="absolute left-0 mt-1.5 z-30 p-3 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 shadow-xl w-48 space-y-2"
+              >
+                <p className="text-[11px] font-bold uppercase tracking-wider text-stone-400">Marker Highlight</p>
+                <div className="flex flex-wrap gap-2">
+                  {HIGHLIGHT_COLORS.map((h) => (
+                    <button
+                      key={h.label}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        applyHighlightColor(h.value);
+                      }}
+                      title={h.label}
+                      style={{ backgroundColor: h.value === 'transparent' ? '#f5f5f4' : h.value }}
+                      className="w-6 h-6 rounded-md border border-stone-300 dark:border-stone-600 flex items-center justify-center text-[10px] font-bold text-stone-600 hover:scale-110 transition-transform"
+                    >
+                      {h.value === 'transparent' ? '✕' : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Symbols & Emojis Picker Button */}
+          <div className="relative">
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                toggleMenu('symbol');
+              }}
+              title="Insert Symbol or Emoji"
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                openMenu === 'symbol'
+                  ? 'bg-stone-200 dark:bg-stone-700 text-stone-900 dark:text-white'
+                  : 'text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700'
+              }`}
+            >
+              <Smile className="w-4 h-4 text-emerald-600" />
+              <span className="hidden sm:inline">Symbols</span>
+            </button>
+
+            {openMenu === 'symbol' && (
+              <div
+                onMouseDown={(e) => e.stopPropagation()}
+                className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 z-30 p-3 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 shadow-xl w-64 space-y-2"
+              >
+                <p className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                  Insert Symbol / Icon
+                </p>
+                <div className="grid grid-cols-6 gap-1">
+                  {DIARY_SYMBOLS.map((sym) => (
+                    <button
+                      key={sym}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        insertSymbol(sym);
+                      }}
+                      className="h-8 rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800 flex items-center justify-center text-base transition-colors"
+                    >
+                      {sym}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         <button
@@ -168,19 +430,23 @@ function RichTextEditor({ value, onChange, placeholder }) {
       </div>
 
       {/* Ruled-Paper Editable Area */}
-      <div className="relative">
+      <div className="relative overflow-hidden rounded-b-xl">
         <div
           ref={editorRef}
           contentEditable
           suppressContentEditableWarning
           onInput={handleInput}
+          onKeyUp={saveSelection}
+          onMouseUp={saveSelection}
+          onBlur={saveSelection}
+          onFocus={() => setOpenMenu(null)}
           data-placeholder={placeholder}
           style={{
             backgroundImage:
               'repeating-linear-gradient(transparent, transparent 27px, rgba(168, 162, 158, 0.22) 28px)',
             lineHeight: '28px'
           }}
-          className="min-h-[168px] max-h-[340px] overflow-y-auto px-5 py-3 pl-8 text-sm focus:outline-none border-l-2 border-rose-300/60 dark:border-rose-700/40 ml-4 prose prose-sm dark:prose-invert max-w-none empty:before:content-[attr(data-placeholder)] empty:before:text-stone-400"
+          className="diary-rich-content min-h-[168px] max-h-[340px] overflow-y-auto px-5 py-3 pl-8 text-sm focus:outline-none border-l-2 border-rose-300/60 dark:border-rose-700/40 ml-4 max-w-none empty:before:content-[attr(data-placeholder)] empty:before:text-stone-400"
         />
       </div>
     </div>
@@ -464,6 +730,35 @@ export default function DiaryPage({
 
   return (
     <div className="space-y-6">
+      {/* Explicit Rich Text Formatting Styles (overrides Tailwind Preflight list/heading resets) */}
+      <style>{`
+        .diary-rich-content ul {
+          list-style-type: disc !important;
+          padding-left: 1.5rem !important;
+          margin: 0.25rem 0 !important;
+        }
+        .diary-rich-content ol {
+          list-style-type: decimal !important;
+          padding-left: 1.5rem !important;
+          margin: 0.25rem 0 !important;
+        }
+        .diary-rich-content li {
+          display: list-item !important;
+        }
+        .diary-rich-content h3 {
+          font-size: 1.125rem !important;
+          font-weight: 700 !important;
+          margin: 0.25rem 0 !important;
+        }
+        .diary-rich-content blockquote {
+          border-left: 3px solid #f59e0b !important;
+          padding-left: 0.75rem !important;
+          font-style: italic !important;
+          opacity: 0.9;
+          margin: 0.25rem 0 !important;
+        }
+      `}</style>
+
       {/* ================= KPI SUMMARY BAR ================= */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-4 shadow-xs">
@@ -657,7 +952,7 @@ export default function DiaryPage({
                         'repeating-linear-gradient(transparent, transparent 27px, rgba(168, 162, 158, 0.18) 28px)',
                       lineHeight: '28px'
                     }}
-                    className="pl-5 border-l-2 border-rose-300/60 dark:border-rose-700/40 text-sm text-stone-700 dark:text-stone-200 prose prose-sm dark:prose-invert max-w-none"
+                    className="diary-rich-content pl-5 border-l-2 border-rose-300/60 dark:border-rose-700/40 text-sm text-stone-700 dark:text-stone-200 max-w-none"
                     dangerouslySetInnerHTML={{ __html: entry.content }}
                   />
 
@@ -1012,7 +1307,7 @@ export default function DiaryPage({
                   'repeating-linear-gradient(transparent, transparent 27px, rgba(168, 162, 158, 0.25) 28px)',
                 lineHeight: '28px'
               }}
-              className="pl-5 border-l-2 border-rose-400/70 text-sm text-stone-800 dark:text-stone-200 prose prose-sm dark:prose-invert max-w-none"
+              className="diary-rich-content pl-5 border-l-2 border-rose-400/70 text-sm text-stone-800 dark:text-stone-200 max-w-none"
               dangerouslySetInnerHTML={{ __html: readingEntry.content }}
             />
 

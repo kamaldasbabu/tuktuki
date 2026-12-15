@@ -27,6 +27,7 @@ export async function updateEvent(req, res) {
     const updated = await eventService.updateEvent(req.user.id, req.params.id, req.body || {});
     res.json(updated);
   } catch (err) {
+    console.error('PATCH /api/events/:id failed:', err);
     res.status(err.statusCode || 500).json({ error: err.message });
   }
 }

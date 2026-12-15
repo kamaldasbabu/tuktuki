@@ -3,6 +3,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import pg from 'pg';
 import { pool } from './db.js';
+import { prisma } from './prisma.js';
 import { ensureSchemas } from './services/schemaService.js';
 import { requireAuth } from './middleware/authMiddleware.js';
 
@@ -31,7 +32,8 @@ app.use(express.json({ limit: '5mb' }));
 app.get('/api/health', async (_req, res) => {
   try {
     await pool.query('SELECT 1');
-    res.json({ status: 'ok', database: 'connected' });
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ status: 'ok', database: 'connected', orm: 'prisma-ready' });
   } catch (err) {
     res.status(500).json({ status: 'error', message: err.message });
   }

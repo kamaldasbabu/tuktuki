@@ -332,7 +332,7 @@ export default function TasksPage({
     setStartTime(task.startTime || '00:00');
     setEndTime(task.endTime || '23:59');
     setSpend(String(task.spend || 0));
-    setSyncToSpend(false);
+    setSyncToSpend(true);
     setPriority(task.priority || 'Medium');
     setRecurrence(task.recurrence || 'None');
     setRepeatDays(Array.isArray(task.repeatDays) ? task.repeatDays : []);
@@ -373,7 +373,7 @@ export default function TasksPage({
       repeatDays: recurrence === 'Custom Days' || recurrence === 'Weekdays' || recurrence === 'Weekend' ? repeatDays : [],
       isPinned,
       note: note.trim(),
-      syncToSpend: !editingId && syncToSpend && Number(spend) > 0
+      syncToSpend: syncToSpend && Number(spend) > 0
     };
 
     try {
@@ -383,7 +383,11 @@ export default function TasksPage({
         if (setTasks) {
           setTasks((prev) => prev.map((t) => (t.id === editingId ? updated : t)));
         }
-        showToast('Task updated.');
+        showToast(
+          payload.syncToSpend
+            ? 'Task & Spend Analyzer updated.'
+            : 'Task updated.'
+        );
       } else {
         const created = await createTaskApi(payload);
         if (setTasks) {
@@ -1051,7 +1055,7 @@ export default function TasksPage({
                   placeholder="0"
                   className="w-full px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-sm font-semibold"
                 />
-                {!editingId && Number(spend) > 0 && (
+                {Number(spend) > 0 && (
                   <label className="flex items-center gap-2 cursor-pointer text-xs text-stone-600 dark:text-stone-300">
                     <input
                       type="checkbox"
@@ -1059,7 +1063,11 @@ export default function TasksPage({
                       onChange={(e) => setSyncToSpend(e.target.checked)}
                       className="rounded"
                     />
-                    <span>Also log {formatINR(spend)} in Spend Analyzer</span>
+                    <span>
+                      {editingId
+                        ? `Sync ${formatINR(spend)} with Spend Analyzer`
+                        : `Also log ${formatINR(spend)} in Spend Analyzer`}
+                    </span>
                   </label>
                 )}
               </div>
