@@ -506,11 +506,14 @@ function AppShell() {
                   path="/"
                   element={
                     <TodayPage
+                      user={user}
                       tasks={tasks}
                       setTasks={setTasks}
                       diary={diary}
+                      setDiary={setDiary}
                       transactions={transactions}
                       events={events}
+                      setEvents={setEvents}
                       goals={goals}
                       monthlyBudget={monthlyBudget}
                       gradientCSS={gradientCSS}
