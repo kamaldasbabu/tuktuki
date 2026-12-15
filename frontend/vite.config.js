@@ -12,7 +12,7 @@ export default defineConfig(({ mode }) => {
 
       proxy: {
         '/api': {
-          target: env.API_URL || 'http://localhost:5004',
+          target: env.API_URL || "https://api-9fh6.onrender.com",
           changeOrigin: true,
           secure: false
         }
