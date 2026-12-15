@@ -73,5 +73,6 @@ export const api = {
 
   // Settings
   getSettings: () => request('/api/settings'),
-  updateSetting: (key, value) => request(`/api/settings/${key}`, { method: 'PUT', body: { value } })
+  updateSetting: (key, value) => request(`/api/settings/${key}`, { method: 'PUT', body: { value } }),
+  updateProfile: (payload) => request('/api/settings/profile', { method: 'PATCH', body: payload })
 };

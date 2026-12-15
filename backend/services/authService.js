@@ -85,11 +85,18 @@ const mapUserRow = (u) => ({
   fullName: `${u.firstName} ${u.lastName}`.trim(),
   // Prisma returns @db.Date as a UTC midnight Date object, so toISOString().slice(0,10) is exact
   dob: u.dob instanceof Date ? u.dob.toISOString().slice(0, 10) : String(u.dob || '').slice(0, 10),
+  anniversaryDate:
+    u.anniversaryDate instanceof Date
+      ? u.anniversaryDate.toISOString().slice(0, 10)
+      : u.anniversaryDate
+      ? String(u.anniversaryDate).slice(0, 10)
+      : '',
   email: u.email,
   phone: u.phone || '',
   gender: u.gender || 'Prefer not to say',
   city: u.city || '',
   occupation: u.occupation || '',
+  bio: u.bio || '',
   role: u.role || 'user',
   status: u.status || 'active',
   lastLoginAt: u.lastLoginAt,

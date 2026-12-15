@@ -17,6 +17,7 @@ import {
   Calendar as CalendarIcon,
   Target,
   ShieldCheck,
+  Settings,
   LogOut,
   Sun,
   Moon,
@@ -38,30 +39,34 @@ import PlannerPage from './pages/PlannerPage.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import RegisterPage from './pages/RegisterPage.jsx';
 import AdminPanelPage from './pages/AdminPanelPage.jsx';
+import SettingsPage, { FONT_FAMILIES, FONT_SIZES } from './pages/SettingsPage.jsx';
 
 // ============================================================================
 // CONSTANTS & THEME HELPERS
 // ============================================================================
 
 const GRADIENT_PRESETS = [
-  { id: 'warm-amber', name: 'Warm Amber', c1: '#f59e0b', c2: '#ea580c', angle: 135 },
-  { id: 'indigo-violet', name: 'Indigo Violet', c1: '#6366f1', c2: '#a855f7', angle: 135 },
-  { id: 'ocean-breeze', name: 'Ocean Breeze', c1: '#0284c7', c2: '#06b6d4', angle: 135 },
-  { id: 'sunset-glow', name: 'Sunset Glow', c1: '#f97316', c2: '#f43f5e', angle: 135 },
-  { id: 'emerald-mint', name: 'Emerald Mint', c1: '#059669', c2: '#14b8a6', angle: 135 },
-  { id: 'royal-berry', name: 'Royal Berry', c1: '#9333ea', c2: '#e11d48', angle: 135 }
+  { id: 'warm-amber', name: 'Warm Amber', c1: '#f59e0b', c2: '#ea580c', c3: '#e11d48', useThird: false, angle: 135 },
+  { id: 'indigo-violet', name: 'Indigo Violet', c1: '#6366f1', c2: '#a855f7', c3: '#ec4899', useThird: false, angle: 135 },
+  { id: 'ocean-breeze', name: 'Ocean Breeze', c1: '#0284c7', c2: '#06b6d4', c3: '#10b981', useThird: false, angle: 135 },
+  { id: 'sunset-glow', name: 'Sunset Glow', c1: '#f97316', c2: '#f43f5e', c3: '#a855f7', useThird: false, angle: 135 },
+  { id: 'emerald-mint', name: 'Emerald Mint', c1: '#059669', c2: '#14b8a6', c3: '#06b6d4', useThird: false, angle: 135 },
+  { id: 'royal-berry', name: 'Royal Berry', c1: '#9333ea', c2: '#e11d48', c3: '#f59e0b', useThird: false, angle: 135 }
 ];
 
 const DEFAULT_GRADIENT = {
   presetId: 'warm-amber',
   c1: '#f59e0b',
   c2: '#ea580c',
+  c3: '#e11d48',
+  useThird: false,
   angle: 135
 };
 
 const buildGradientCSS = (cfg) => {
   if (!cfg) return 'linear-gradient(135deg, #f59e0b, #ea580c)';
-  return `linear-gradient(${cfg.angle || 135}deg, ${cfg.c1 || '#f59e0b'}, ${cfg.c2 || '#ea580c'})`;
+  const stops = cfg.useThird ? `${cfg.c1}, ${cfg.c3}, ${cfg.c2}` : `${cfg.c1}, ${cfg.c2}`;
+  return `linear-gradient(${cfg.angle || 135}deg, ${stops})`;
 };
 
 // ============================================================================
@@ -121,6 +126,12 @@ function AppShell() {
       return DEFAULT_GRADIENT;
     }
   });
+  const [fontFamily, setFontFamily] = useState(
+    () => localStorage.getItem('lifelog_font_family') || 'inter'
+  );
+  const [fontSize, setFontSize] = useState(
+    () => localStorage.getItem('lifelog_font_size') || 'base'
+  );
   const [toast, setToast] = useState(null);
 
   // Core Application Data State
@@ -132,6 +143,10 @@ function AppShell() {
   const [monthlyBudget, setMonthlyBudget] = useState(45000);
 
   const gradientCSS = useMemo(() => buildGradientCSS(gradientConfig), [gradientConfig]);
+  const activeFontStack = useMemo(
+    () => FONT_FAMILIES.find((f) => f.id === fontFamily)?.stack || FONT_FAMILIES[0].stack,
+    [fontFamily]
+  );
   const isAuthenticated = Boolean(token && user);
 
   const notify = useCallback((msg) => {
@@ -139,44 +154,74 @@ function AppShell() {
     setTimeout(() => setToast(null), 2800);
   }, []);
 
-  // Persist theme settings
+  // Load Google Fonts stylesheet once for custom font style choices
+  useEffect(() => {
+    if (document.getElementById('lifelog-google-fonts')) return;
+    const link = document.createElement('link');
+    link.id = 'lifelog-google-fonts';
+    link.rel = 'stylesheet';
+    link.href =
+      'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Lora:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&display=swap';
+    document.head.appendChild(link);
+  }, []);
+
+  // Persist & apply theme, font family, and font size globally
   useEffect(() => {
     localStorage.setItem('lifelog_dark', String(darkMode));
+    document.documentElement.classList.toggle('dark', darkMode);
   }, [darkMode]);
 
   useEffect(() => {
     localStorage.setItem('lifelog_gradient', JSON.stringify(gradientConfig));
   }, [gradientConfig]);
 
-  // Verify stored JWT token on initial load
+  useEffect(() => {
+    localStorage.setItem('lifelog_font_family', fontFamily);
+    document.documentElement.style.fontFamily = activeFontStack;
+    document.body.style.fontFamily = activeFontStack;
+  }, [fontFamily, activeFontStack]);
+
+  useEffect(() => {
+    localStorage.setItem('lifelog_font_size', fontSize);
+    const sizeObj = FONT_SIZES.find((s) => s.id === fontSize) || FONT_SIZES[1];
+    document.documentElement.style.fontSize = sizeObj.px;
+  }, [fontSize]);
+
+  // Verify stored JWT session on mount / token change
   useEffect(() => {
     if (!token) {
       setAuthChecking(false);
       return;
     }
+
     let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch('/api/auth/me', {
-          headers: { Authorization: `Bearer ${token}` }
-        });
+    setAuthChecking(true);
+
+    fetch('/api/auth/me', {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then(async (res) => {
         if (!res.ok) throw new Error('Invalid session');
-        const data = await res.json();
-        if (!cancelled && data.user) {
+        return res.json();
+      })
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.user) {
           setUser(data.user);
           localStorage.setItem('lifelog_user', JSON.stringify(data.user));
         }
-      } catch {
-        if (!cancelled) {
-          localStorage.removeItem('lifelog_token');
-          localStorage.removeItem('lifelog_user');
-          setToken('');
-          setUser(null);
-        }
-      } finally {
+      })
+      .catch(() => {
+        if (cancelled) return;
+        localStorage.removeItem('lifelog_token');
+        localStorage.removeItem('lifelog_user');
+        setToken('');
+        setUser(null);
+      })
+      .finally(() => {
         if (!cancelled) setAuthChecking(false);
-      }
-    })();
+      });
+
     return () => {
       cancelled = true;
     };
@@ -207,8 +252,17 @@ function AppShell() {
       setTransactions(Array.isArray(txnData) ? txnData : []);
       setEvents(Array.isArray(evData) ? evData : []);
       setGoals(Array.isArray(gData) ? gData : []);
-      if (settingsData?.monthly_budget) {
+      if (settingsData?.monthly_budget !== undefined) {
         setMonthlyBudget(Number(settingsData.monthly_budget) || 45000);
+      }
+      if (settingsData?.gradient_theme && typeof settingsData.gradient_theme === 'object') {
+        setGradientConfig((prev) => ({ ...prev, ...settingsData.gradient_theme }));
+      }
+      if (settingsData?.font_family) {
+        setFontFamily(String(settingsData.font_family));
+      }
+      if (settingsData?.font_size) {
+        setFontSize(String(settingsData.font_size));
       }
     } catch (err) {
       console.error('Failed to load workspace data:', err);
@@ -242,8 +296,7 @@ function AppShell() {
     notify('You have been logged out.');
     navigate('/login', { replace: true });
   };
-
-  // Navigation items (Admin Panel shown only to admins)
+  // Navigation items (Settings shown for all users, Admin Panel shown only to admins)
   const navItems = useMemo(() => {
     const items = [
       { to: '/', label: 'Today', icon: LayoutDashboard, end: true },
@@ -251,7 +304,8 @@ function AppShell() {
       { to: '/diary', label: 'Daily Diary', icon: BookOpen },
       { to: '/spend', label: 'Spend Analyzer', icon: Wallet },
       { to: '/events', label: 'Event Store', icon: CalendarIcon },
-      { to: '/planner', label: 'Year Planner', icon: Target }
+      { to: '/planner', label: 'Year Planner', icon: Target },
+      { to: '/settings', label: 'Settings', icon: Settings }
     ];
     if (user?.role === 'admin') {
       items.push({ to: '/admin', label: 'Admin Panel', icon: ShieldCheck });
@@ -296,9 +350,9 @@ function AppShell() {
   }
 
   return (
-    <div className={darkMode ? 'dark' : ''}>
+    <div className={darkMode ? 'dark' : ''} style={{ fontFamily: activeFontStack }}>
       <ProtectedRoute isAuthenticated={isAuthenticated} authChecking={authChecking}>
-        <div className="min-h-screen bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100 flex flex-col md:flex-row font-sans transition-colors duration-200">
+        <div className="min-h-screen bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100 flex flex-col md:flex-row transition-colors duration-200">
           {/* ================= DESKTOP SIDEBAR ================= */}
           <aside
             className={`hidden md:flex flex-col fixed inset-y-0 left-0 z-30 border-r border-stone-200 dark:border-stone-800 bg-white/95 dark:bg-stone-900/95 backdrop-blur-md transition-all duration-200 ${
@@ -519,6 +573,29 @@ function AppShell() {
                       setGoals={setGoals}
                       diary={diary}
                       gradientCSS={gradientCSS}
+                      notify={notify}
+                      showToast={notify}
+                    />
+                  }
+                />
+                <Route
+                  path="/settings"
+                  element={
+                    <SettingsPage
+                      user={user}
+                      setUser={setUser}
+                      gradientConfig={gradientConfig}
+                      setGradientConfig={setGradientConfig}
+                      gradientCSS={gradientCSS}
+                      fontFamily={fontFamily}
+                      setFontFamily={setFontFamily}
+                      fontSize={fontSize}
+                      setFontSize={setFontSize}
+                      darkMode={darkMode}
+                      setDarkMode={setDarkMode}
+                      monthlyBudget={monthlyBudget}
+                      setMonthlyBudget={setMonthlyBudget}
+                      setEvents={setEvents}
                       notify={notify}
                       showToast={notify}
                     />

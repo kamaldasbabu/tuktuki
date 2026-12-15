@@ -11,18 +11,22 @@ export async function ensureSchemas() {
         first_name VARCHAR(80) NOT NULL,
         last_name VARCHAR(80) NOT NULL,
         dob DATE NOT NULL,
+        anniversary_date DATE DEFAULT NULL,
         email VARCHAR(160) UNIQUE NOT NULL,
         password_hash TEXT NOT NULL,
         phone VARCHAR(25) DEFAULT '',
         gender VARCHAR(30) DEFAULT 'Prefer not to say',
         city VARCHAR(100) DEFAULT '',
         occupation VARCHAR(120) DEFAULT '',
+        bio TEXT NOT NULL DEFAULT '',
         role VARCHAR(20) NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
         status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'pending')),
         last_login_at TIMESTAMPTZ DEFAULT NULL,
         created_at TIMESTAMPTZ DEFAULT NOW(),
         updated_at TIMESTAMPTZ DEFAULT NOW()
       );
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS anniversary_date DATE DEFAULT NULL;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT '';
       CREATE INDEX IF NOT EXISTS idx_users_email ON users (LOWER(email));
 
       ALTER TABLE tasks ADD COLUMN IF NOT EXISTS priority VARCHAR(20) NOT NULL DEFAULT 'Medium';
