@@ -192,7 +192,7 @@ export default function TodayPage({ tasks, transactions, events, goals, budget, 
         <div className="p-5 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-xs">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-bold text-sm">Last 7 Days Spend</h3>
-            <Link to="/spend" className="text-xs font-medium hover:underline" style={{ color: gradient.c1 }}>
+            <Link to="/spend" className="text-xs font-medium hover:underline" style={{ color: gradient?.c1 }}>
               Spend Page →
             </Link>
           </div>
@@ -203,7 +203,7 @@ export default function TodayPage({ tasks, transactions, events, goals, budget, 
                 <XAxis dataKey="day" fontSize={11} stroke={darkMode ? '#a8a29e' : '#57534e'} />
                 <YAxis fontSize={11} stroke={darkMode ? '#a8a29e' : '#57534e'} />
                 <Tooltip formatter={(v) => formatINR(v)} />
-                <Bar dataKey="expense" fill={gradient.c1} radius={[6, 6, 0, 0]} maxBarSize={28} />
+                <Bar dataKey="expense" fill={gradient?.c1} radius={[6, 6, 0, 0]} maxBarSize={28} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -235,7 +235,7 @@ export default function TodayPage({ tasks, transactions, events, goals, budget, 
         <div className="p-5 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-xs">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-bold text-sm">Task Status Overview</h3>
-            <Link to="/tasks" className="text-xs font-medium hover:underline" style={{ color: gradient.c1 }}>
+            <Link to="/tasks" className="text-xs font-medium hover:underline" style={{ color: gradient?.c1 }}>
               Tasks Page →
             </Link>
           </div>
@@ -260,10 +260,10 @@ export default function TodayPage({ tasks, transactions, events, goals, budget, 
         <div className="lg:col-span-7 p-5 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-xs">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2">
-              <ListTodo className="w-5 h-5" style={{ color: gradient.c1 }} />
+              <ListTodo className="w-5 h-5" style={{ color: gradient?.c1 }} />
               <h3 className="font-bold">Today&apos;s Tasks ({taskStats.todayList.length})</h3>
             </div>
-            <Link to="/tasks" className="inline-flex items-center gap-1 text-xs font-semibold hover:underline" style={{ color: gradient.c1 }}>
+            <Link to="/tasks" className="inline-flex items-center gap-1 text-xs font-semibold hover:underline" style={{ color: gradient?.c1 }}>
               Manage All <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>

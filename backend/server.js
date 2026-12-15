@@ -53,6 +53,11 @@ const mapTaskRow = (r) => ({
 });
 
 
+import authRoutes from "./router/authRouter.js"
+
+app.use("/api/auth", authRoutes);
+
+
 // ============================================================================
 // HEALTH CHECK
 // ... existing code ...
@@ -206,6 +211,25 @@ app.delete('/api/tasks/:id', async (req, res) => {
 // ============================================================================
 // DIARY ROUTES
 // ============================================================================
+
+const mapDiaryRow = (r) => ({
+  id: r.id,
+  date: fmtDate(r.entry_date),
+  title: r.title,
+  subject: r.title,
+  mood: r.mood || 'Calm',
+  tags: Array.isArray(r.tags) ? r.tags : [],
+  content: r.content || '',
+  shouldNotDone: r.should_not_done || '',
+  missedTodo: r.missed_todo || '',
+  timeLogs: Array.isArray(r.time_logs) ? r.time_logs : [],
+  isLocked: r.is_locked !== false,
+  isStarred: Boolean(r.is_starred),
+  editReason: r.edit_reason || null,
+  updatedAt: r.updated_at
+});
+
+
 app.get('/api/diary', async (_req, res) => {
   try {
     const { rows } = await pool.query(

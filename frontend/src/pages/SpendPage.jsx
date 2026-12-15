@@ -105,7 +105,7 @@ export default function SpendPage({ transactions, setTransactions, gradient, gra
               <XAxis dataKey="month" fontSize={11} />
               <YAxis fontSize={11} />
               <Tooltip formatter={(v) => formatINR(v)} />
-              <Bar dataKey="expense" fill={gradient.c1} radius={[6, 6, 0, 0]} maxBarSize={36} />
+              <Bar dataKey="expense" fill={gradient?.c1} radius={[6, 6, 0, 0]} maxBarSize={36} />
             </BarChart>
           </ResponsiveContainer>
         </div>

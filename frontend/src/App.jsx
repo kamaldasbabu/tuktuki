@@ -1,259 +1,635 @@
-import React, { useState, useEffect } from 'react';
-import { Routes, Route, NavLink, useLocation, Navigate } from 'react-router-dom';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  Sun, Moon, LayoutDashboard, BookOpen, Wallet, Calendar as CalendarIcon,
-  Target, X, ListTodo, Palette, Sparkles
+  BrowserRouter,
+  Routes,
+  Route,
+  NavLink,
+  Navigate,
+  useLocation,
+  useNavigate,
+  useInRouterContext
+} from 'react-router-dom';
+import {
+  LayoutDashboard,
+  ListTodo,
+  BookOpen,
+  Wallet,
+  Calendar as CalendarIcon,
+  Target,
+  ShieldCheck,
+  LogOut,
+  Sun,
+  Moon,
+  Sparkles,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Palette,
+  X
 } from 'lucide-react';
 import { api } from './api.js';
+
+// Pages
 import TodayPage from './pages/TodayPage.jsx';
 import TasksPage from './pages/TasksPage.jsx';
 import DiaryPage from './pages/DiaryPage.jsx';
 import SpendPage from './pages/SpendPage.jsx';
 import EventsPage from './pages/EventsPage.jsx';
 import PlannerPage from './pages/PlannerPage.jsx';
+import LoginPage from './pages/LoginPage.jsx';
+import RegisterPage from './pages/RegisterPage.jsx';
+import AdminPanelPage from './pages/AdminPanelPage.jsx';
+
+// ============================================================================
+// CONSTANTS & THEME HELPERS
+// ============================================================================
 
 const GRADIENT_PRESETS = [
   { id: 'warm-amber', name: 'Warm Amber', c1: '#f59e0b', c2: '#ea580c', angle: 135 },
   { id: 'indigo-violet', name: 'Indigo Violet', c1: '#6366f1', c2: '#a855f7', angle: 135 },
   { id: 'ocean-breeze', name: 'Ocean Breeze', c1: '#0284c7', c2: '#06b6d4', angle: 135 },
-  { id: 'emerald-mint', name: 'Emerald Mint', c1: '#059669', c2: '#14b8a6', angle: 135 },
   { id: 'sunset-glow', name: 'Sunset Glow', c1: '#f97316', c2: '#f43f5e', angle: 135 },
+  { id: 'emerald-mint', name: 'Emerald Mint', c1: '#059669', c2: '#14b8a6', angle: 135 },
   { id: 'royal-berry', name: 'Royal Berry', c1: '#9333ea', c2: '#e11d48', angle: 135 }
 ];
 
-const NAV_ITEMS = [
-  { to: '/', label: 'Today', icon: LayoutDashboard },
-  { to: '/tasks', label: 'Tasks', icon: ListTodo },
-  { to: '/diary', label: 'Diary', icon: BookOpen },
-  { to: '/spend', label: 'Spend', icon: Wallet },
-  { to: '/events', label: 'Events', icon: CalendarIcon },
-  { to: '/planner', label: 'Planner', icon: Target }
-];
+const DEFAULT_GRADIENT = {
+  presetId: 'warm-amber',
+  c1: '#f59e0b',
+  c2: '#ea580c',
+  angle: 135
+};
 
-export default function App() {
+const buildGradientCSS = (cfg) => {
+  if (!cfg) return 'linear-gradient(135deg, #f59e0b, #ea580c)';
+  return `linear-gradient(${cfg.angle || 135}deg, ${cfg.c1 || '#f59e0b'}, ${cfg.c2 || '#ea580c'})`;
+};
+
+// ============================================================================
+// ROUTE GUARDS
+// ============================================================================
+
+function ProtectedRoute({ isAuthenticated, authChecking, children }) {
+  if (authChecking) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-stone-50 dark:bg-stone-950 text-stone-500 text-sm">
+        Verifying session...
+      </div>
+    );
+  }
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+  return children;
+}
+
+function AdminRoute({ user, children }) {
+  if (!user || user.role !== 'admin') {
+    return <Navigate to="/" replace />;
+  }
+  return children;
+}
+
+// ============================================================================
+// INNER ROUTED APPLICATION
+// ============================================================================
+
+function AppShell() {
   const location = useLocation();
-  const [darkMode, setDarkMode] = useState(false);
-  const [themeOpen, setThemeOpen] = useState(false);
-  const [apiStatus, setApiStatus] = useState('loading');
+  const navigate = useNavigate();
+
+  // Auth State
+  const [token, setToken] = useState(() => localStorage.getItem('lifelog_token') || '');
+  const [user, setUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem('lifelog_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [authChecking, setAuthChecking] = useState(Boolean(localStorage.getItem('lifelog_token')));
+
+  // UI & Theme State
+  const [darkMode, setDarkMode] = useState(() => localStorage.getItem('lifelog_dark') === 'true');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [themeDrawerOpen, setThemeDrawerOpen] = useState(false);
+  const [gradientConfig, setGradientConfig] = useState(() => {
+    try {
+      const saved = localStorage.getItem('lifelog_gradient');
+      return saved ? JSON.parse(saved) : DEFAULT_GRADIENT;
+    } catch {
+      return DEFAULT_GRADIENT;
+    }
+  });
   const [toast, setToast] = useState(null);
 
+  // Core Application Data State
   const [tasks, setTasks] = useState([]);
   const [diary, setDiary] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [events, setEvents] = useState([]);
   const [goals, setGoals] = useState([]);
-  const [budget, setBudget] = useState(45000);
-  const [gradient, setGradient] = useState({ c1: '#f59e0b', c2: '#ea580c', angle: 135 });
+  const [monthlyBudget, setMonthlyBudget] = useState(45000);
 
-  const notify = (msg) => {
+  const gradientCSS = useMemo(() => buildGradientCSS(gradientConfig), [gradientConfig]);
+  const isAuthenticated = Boolean(token && user);
+
+  const notify = useCallback((msg) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 2600);
-  };
-
-  const gradientCSS = 'linear-gradient(' + gradient.angle + 'deg, ' + gradient.c1 + ', ' + gradient.c2 + ')';
-
-  const loadAll = async () => {
-    try {
-      const [t, d, tx, ev, g, s] = await Promise.all([
-        api.getTasks(), api.getDiary(), api.getTransactions(), api.getEvents(), api.getGoals(), api.getSettings()
-      ]);
-      setTasks(t);
-      setDiary(d);
-      setTransactions(tx);
-      setEvents(ev);
-      setGoals(g);
-      if (s.monthly_budget) setBudget(Number(s.monthly_budget));
-      if (s.gradient_theme) setGradient(s.gradient_theme);
-      setApiStatus('connected');
-    } catch (err) {
-      console.error(err);
-      setApiStatus('offline');
-    }
-  };
-
-  useEffect(() => {
-    loadAll();
+    setTimeout(() => setToast(null), 2800);
   }, []);
 
-  const refreshTransactions = async () => {
-    const refreshed = await api.getTransactions();
-    setTransactions(refreshed);
-  };
+  // Persist theme settings
+  useEffect(() => {
+    localStorage.setItem('lifelog_dark', String(darkMode));
+  }, [darkMode]);
 
-  const handleToggleTaskFromDashboard = async (task) => {
-    const next = task.status === 'Done' ? 'Plan' : 'Done';
-    const updated = await api.updateTask(task.id, { status: next });
-    setTasks(tasks.map((t) => (t.id === task.id ? updated : t)));
-  };
+  useEffect(() => {
+    localStorage.setItem('lifelog_gradient', JSON.stringify(gradientConfig));
+  }, [gradientConfig]);
 
-  const updateTheme = async (next) => {
-    setGradient(next);
+  // Verify stored JWT token on initial load
+  useEffect(() => {
+    if (!token) {
+      setAuthChecking(false);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/auth/me', {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) throw new Error('Invalid session');
+        const data = await res.json();
+        if (!cancelled && data.user) {
+          setUser(data.user);
+          localStorage.setItem('lifelog_user', JSON.stringify(data.user));
+        }
+      } catch {
+        if (!cancelled) {
+          localStorage.removeItem('lifelog_token');
+          localStorage.removeItem('lifelog_user');
+          setToken('');
+          setUser(null);
+        }
+      } finally {
+        if (!cancelled) setAuthChecking(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  // Load all modules' data once authenticated
+  const loadAllData = useCallback(async () => {
+    if (!token) return;
     try {
-      await api.saveSetting('gradient_theme', next);
-    } catch {}
+      const fetchJson = async (url) => {
+        const r = await fetch(url);
+        return r.ok ? r.json() : [];
+      };
+
+      const [tData, dData, txnData, evData, gData, settingsData] = await Promise.all([
+        api?.getTasks ? api.getTasks() : fetchJson('/api/tasks'),
+        api?.getDiary ? api.getDiary() : fetchJson('/api/diary'),
+        api?.getTransactions ? api.getTransactions() : fetchJson('/api/transactions'),
+        api?.getEvents ? api.getEvents() : fetchJson('/api/events'),
+        api?.getGoals ? api.getGoals() : fetchJson('/api/goals'),
+        api?.getSettings ? api.getSettings() : fetchJson('/api/settings')
+      ]);
+
+      setTasks(Array.isArray(tData) ? tData : []);
+      setDiary(Array.isArray(dData) ? dData : []);
+      setTransactions(Array.isArray(txnData) ? txnData : []);
+      setEvents(Array.isArray(evData) ? evData : []);
+      setGoals(Array.isArray(gData) ? gData : []);
+      if (settingsData?.monthly_budget) {
+        setMonthlyBudget(Number(settingsData.monthly_budget) || 45000);
+      }
+    } catch (err) {
+      console.error('Failed to load workspace data:', err);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      loadAllData();
+    }
+  }, [isAuthenticated, loadAllData]);
+
+  // Auth Callbacks
+  const handleAuthSuccess = (data) => {
+    setToken(data.token);
+    setUser(data.user);
+    setAuthChecking(false);
+    notify(`Welcome, ${data.user?.firstName || 'User'}!`);
   };
 
-  const activeNav = NAV_ITEMS.find((n) => n.to === location.pathname) || NAV_ITEMS[0];
+  const handleLogout = () => {
+    localStorage.removeItem('lifelog_token');
+    localStorage.removeItem('lifelog_user');
+    setToken('');
+    setUser(null);
+    setTasks([]);
+    setDiary([]);
+    setTransactions([]);
+    setEvents([]);
+    setGoals([]);
+    notify('You have been logged out.');
+    navigate('/login', { replace: true });
+  };
+
+  // Navigation items (Admin Panel shown only to admins)
+  const navItems = useMemo(() => {
+    const items = [
+      { to: '/', label: 'Today', icon: LayoutDashboard, end: true },
+      { to: '/tasks', label: 'Tasks', icon: ListTodo },
+      { to: '/diary', label: 'Daily Diary', icon: BookOpen },
+      { to: '/spend', label: 'Spend Analyzer', icon: Wallet },
+      { to: '/events', label: 'Event Store', icon: CalendarIcon },
+      { to: '/planner', label: 'Year Planner', icon: Target }
+    ];
+    if (user?.role === 'admin') {
+      items.push({ to: '/admin', label: 'Admin Panel', icon: ShieldCheck });
+    }
+    return items;
+  }, [user]);
+
+  const currentPageTitle =
+    navItems.find((n) => (n.end ? location.pathname === n.to : location.pathname.startsWith(n.to)))
+      ?.label || 'LifeLog';
+
+  const isAuthPage = location.pathname === '/login' || location.pathname === '/register';
+
+  // Render public Auth routes without the sidebar/header shell
+  if (isAuthPage) {
+    return (
+      <div className={darkMode ? 'dark' : ''}>
+        <Routes>
+          <Route
+            path="/login"
+            element={
+              isAuthenticated ? (
+                <Navigate to="/" replace />
+              ) : (
+                <LoginPage onAuthSuccess={handleAuthSuccess} gradientCSS={gradientCSS} />
+              )
+            }
+          />
+          <Route
+            path="/register"
+            element={
+              isAuthenticated ? (
+                <Navigate to="/" replace />
+              ) : (
+                <RegisterPage onAuthSuccess={handleAuthSuccess} gradientCSS={gradientCSS} />
+              )
+            }
+          />
+        </Routes>
+      </div>
+    );
+  }
 
   return (
     <div className={darkMode ? 'dark' : ''}>
-      <div className="min-h-screen bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100 flex flex-col md:flex-row">
-        {/* Desktop Sidebar */}
-        <aside className="hidden md:flex flex-col w-60 border-r border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 gap-2">
-          <div className="flex items-center gap-2.5 pb-4 border-b border-stone-200 dark:border-stone-800">
-            <div style={{ background: gradientCSS }} className="w-9 h-9 rounded-xl flex items-center justify-center text-white">
-              <Sparkles className="w-5 h-5" />
+      <ProtectedRoute isAuthenticated={isAuthenticated} authChecking={authChecking}>
+        <div className="min-h-screen bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100 flex flex-col md:flex-row font-sans transition-colors duration-200">
+          {/* ================= DESKTOP SIDEBAR ================= */}
+          <aside
+            className={`hidden md:flex flex-col fixed inset-y-0 left-0 z-30 border-r border-stone-200 dark:border-stone-800 bg-white/95 dark:bg-stone-900/95 backdrop-blur-md transition-all duration-200 ${
+              sidebarCollapsed ? 'w-20' : 'w-64'
+            }`}
+          >
+            {/* Brand */}
+            <div className="h-16 flex items-center justify-between px-4 border-b border-stone-200 dark:border-stone-800">
+              <div className="flex items-center gap-2.5 overflow-hidden">
+                <div
+                  style={{ background: gradientCSS }}
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-white shadow-sm shrink-0"
+                >
+                  <Sparkles className="w-5 h-5" />
+                </div>
+                {!sidebarCollapsed && (
+                  <div className="truncate">
+                    <span className="font-bold text-lg tracking-tight block leading-none">LifeLog</span>
+                    <span className="text-[11px] text-stone-500 dark:text-stone-400">Personal OS</span>
+                  </div>
+                )}
+              </div>
+              <button
+                onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+                className="p-1.5 rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800"
+                title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              >
+                {sidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+              </button>
             </div>
-            <div>
-              <p className="font-bold leading-none">LifeLog</p>
-              <p className="text-[11px] text-stone-500 mt-0.5">API: {apiStatus}</p>
+
+            {/* Links */}
+            <nav className="flex-1 p-3 space-y-1.5 overflow-y-auto">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    style={({ isActive }) => (isActive ? { background: gradientCSS } : undefined)}
+                    className={({ isActive }) =>
+                      `w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
+                        isActive
+                          ? 'text-white shadow-sm'
+                          : 'text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800/70'
+                      } ${sidebarCollapsed ? 'justify-center' : ''}`
+                    }
+                    title={sidebarCollapsed ? item.label : undefined}
+                  >
+                    <Icon className="w-5 h-5 shrink-0" />
+                    {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                  </NavLink>
+                );
+              })}
+            </nav>
+
+            {/* User Profile & Logout Footer */}
+            <div className="p-3 border-t border-stone-200 dark:border-stone-800 space-y-2">
+              {!sidebarCollapsed && user && (
+                <div className="px-3 py-2 rounded-xl bg-stone-100 dark:bg-stone-800/70">
+                  <p className="text-xs font-bold truncate">{user.fullName || user.email}</p>
+                  <p className="text-[11px] text-stone-500 truncate capitalize">
+                    {user.role} • {user.email}
+                  </p>
+                </div>
+              )}
+
+              <button
+                onClick={handleLogout}
+                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors ${
+                  sidebarCollapsed ? 'justify-center' : ''
+                }`}
+                title="Sign Out"
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>Logout</span>}
+              </button>
             </div>
+          </aside>
+
+          {/* ================= MAIN CONTENT ================= */}
+          <div
+            className={`flex-1 flex flex-col min-w-0 transition-all duration-200 pb-20 md:pb-0 ${
+              sidebarCollapsed ? 'md:ml-20' : 'md:ml-64'
+            }`}
+          >
+            {/* Top Header */}
+            <header className="sticky top-0 z-20 h-16 bg-white/85 dark:bg-stone-900/85 backdrop-blur-md border-b border-stone-200 dark:border-stone-800 px-4 sm:px-6 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  style={{ background: gradientCSS }}
+                  className="md:hidden w-8 h-8 rounded-lg flex items-center justify-center text-white shrink-0"
+                >
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h1 className="text-base sm:text-lg font-bold tracking-tight truncate">
+                    {currentPageTitle}
+                  </h1>
+                  {user && (
+                    <p className="text-xs text-stone-500 dark:text-stone-400 truncate">
+                      Signed in as {user.firstName} ({user.role})
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setThemeDrawerOpen(true)}
+                  className="p-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-700"
+                  title="Gradient Theme"
+                >
+                  <Palette className="w-4 h-4" style={{ color: gradientConfig.c1 }} />
+                </button>
+
+                <button
+                  onClick={() => setDarkMode(!darkMode)}
+                  className="p-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-700"
+                  title={darkMode ? 'Light Mode' : 'Dark Mode'}
+                >
+                  {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+                </button>
+
+                <button
+                  onClick={handleLogout}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-xs font-semibold transition-colors"
+                  title="Logout"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span className="hidden sm:inline">Logout</span>
+                </button>
+              </div>
+            </header>
+
+            {/* Page Routes */}
+            <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+              <Routes>
+                <Route
+                  path="/"
+                  element={
+                    <TodayPage
+                      tasks={tasks}
+                      setTasks={setTasks}
+                      diary={diary}
+                      transactions={transactions}
+                      events={events}
+                      goals={goals}
+                      monthlyBudget={monthlyBudget}
+                      gradientCSS={gradientCSS}
+                      gradientConfig={gradientConfig}
+                      darkMode={darkMode}
+                      notify={notify}
+                      showToast={notify}
+                    />
+                  }
+                />
+                <Route
+                  path="/tasks"
+                  element={
+                    <TasksPage
+                      tasks={tasks}
+                      setTasks={setTasks}
+                      onRefresh={loadAllData}
+                      gradientCSS={gradientCSS}
+                      notify={notify}
+                      showToast={notify}
+                    />
+                  }
+                />
+                <Route
+                  path="/diary"
+                  element={
+                    <DiaryPage
+                      diary={diary}
+                      setDiary={setDiary}
+                      gradientCSS={gradientCSS}
+                      notify={notify}
+                      showToast={notify}
+                    />
+                  }
+                />
+                <Route
+                  path="/spend"
+                  element={
+                    <SpendPage
+                      transactions={transactions}
+                      setTransactions={setTransactions}
+                      monthlyBudget={monthlyBudget}
+                      setMonthlyBudget={setMonthlyBudget}
+                      darkMode={darkMode}
+                      gradientCSS={gradientCSS}
+                      gradientConfig={gradientConfig}
+                      notify={notify}
+                      showToast={notify}
+                    />
+                  }
+                />
+                <Route
+                  path="/events"
+                  element={
+                    <EventsPage
+                      events={events}
+                      setEvents={setEvents}
+                      gradientCSS={gradientCSS}
+                      gradientConfig={gradientConfig}
+                      notify={notify}
+                      showToast={notify}
+                    />
+                  }
+                />
+                <Route
+                  path="/planner"
+                  element={
+                    <PlannerPage
+                      goals={goals}
+                      setGoals={setGoals}
+                      diary={diary}
+                      gradientCSS={gradientCSS}
+                      notify={notify}
+                      showToast={notify}
+                    />
+                  }
+                />
+                <Route
+                  path="/admin"
+                  element={
+                    <AdminRoute user={user}>
+                      <AdminPanelPage
+                        currentUser={user}
+                        gradientCSS={gradientCSS}
+                        notify={notify}
+                        showToast={notify}
+                      />
+                    </AdminRoute>
+                  }
+                />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </main>
           </div>
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.to === '/'}
-                style={({ isActive }) => (isActive ? { background: gradientCSS } : undefined)}
-                className={({ isActive }) =>
-                  'flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium ' +
-                  (isActive ? 'text-white shadow-xs' : 'text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800')
-                }
-              >
-                <Icon className="w-4 h-4" />
-                <span>{item.label}</span>
-              </NavLink>
-            );
-          })}
-        </aside>
 
-        {/* Main Wrapper */}
-        <div className="flex-1 flex flex-col pb-20 md:pb-0">
-          <header className="h-16 bg-white dark:bg-stone-900 border-b border-stone-200 dark:border-stone-800 px-5 flex items-center justify-between">
-            <h1 className="font-bold text-lg">{activeNav.label}</h1>
-            <div className="flex items-center gap-2">
-              <button onClick={() => setThemeOpen(true)} className="p-2 rounded-xl border border-stone-200 dark:border-stone-700" title="Custom Gradient Theme">
-                <Palette className="w-4 h-4" style={{ color: gradient.c1 }} />
-              </button>
-              <button onClick={() => setDarkMode(!darkMode)} className="p-2 rounded-xl border border-stone-200 dark:border-stone-700" title="Toggle Dark Mode">
-                {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
-              </button>
-            </div>
-          </header>
+          {/* ================= MOBILE BOTTOM NAV ================= */}
+          <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-stone-900/95 backdrop-blur-md border-t border-stone-200 dark:border-stone-800 flex items-center justify-around px-1 py-1.5 overflow-x-auto">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  style={({ isActive }) => (isActive ? { color: gradientConfig.c1 } : undefined)}
+                  className={({ isActive }) =>
+                    `flex flex-col items-center justify-center py-1 px-1.5 rounded-xl min-w-[48px] ${
+                      isActive ? 'font-bold' : 'text-stone-500 dark:text-stone-400'
+                    }`
+                  }
+                >
+                  <Icon className="w-5 h-5" />
+                  <span className="text-[10px] font-medium mt-0.5 truncate">
+                    {item.label.split(' ')[0]}
+                  </span>
+                </NavLink>
+              );
+            })}
+          </nav>
 
-          <main className="p-5 max-w-6xl w-full mx-auto space-y-6">
-            {apiStatus === 'offline' && (
-              <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-sm">
-                Backend API is not reachable at <strong>http://localhost:5000</strong>. Make sure PostgreSQL is running and start the backend with <code>cd backend &amp;&amp; npm run dev</code>.
-              </div>
-            )}
-
-            <Routes>
-              <Route
-                path="/"
-                element={
-                  <TodayPage
-                    tasks={tasks}
-                    transactions={transactions}
-                    events={events}
-                    goals={goals}
-                    budget={budget}
-                    gradient={gradient}
-                    gradientCSS={gradientCSS}
-                    darkMode={darkMode}
-                    onToggleTask={handleToggleTaskFromDashboard}
-                  />
-                }
-              />
-              <Route
-                path="/tasks"
-                element={
-                  <TasksPage
-                    tasks={tasks}
-                    setTasks={setTasks}
-                    refreshTransactions={refreshTransactions}
-                    gradientCSS={gradientCSS}
-                    notify={notify}
-                  />
-                }
-              />
-              <Route
-                path="/diary"
-                element={<DiaryPage diary={diary} setDiary={setDiary} gradientCSS={gradientCSS} notify={notify} />}
-              />
-              <Route
-                path="/spend"
-                element={
-                  <SpendPage
-                    transactions={transactions}
-                    setTransactions={setTransactions}
-                    gradient={gradient}
-                    gradientCSS={gradientCSS}
-                    darkMode={darkMode}
-                    notify={notify}
-                  />
-                }
-              />
-              <Route
-                path="/events"
-                element={<EventsPage events={events} setEvents={setEvents} gradientCSS={gradientCSS} notify={notify} />}
-              />
-              <Route
-                path="/planner"
-                element={<PlannerPage goals={goals} setGoals={setGoals} gradientCSS={gradientCSS} notify={notify} />}
-              />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </main>
-        </div>
-
-        {/* Mobile Bottom Nav */}
-        <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white dark:bg-stone-900 border-t border-stone-200 dark:border-stone-800 flex justify-around py-2">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.to === '/'}
-                style={({ isActive }) => (isActive ? { color: gradient.c1 } : undefined)}
-                className="flex flex-col items-center text-[10px]"
-              >
-                <Icon className="w-5 h-5" />
-                <span>{item.label}</span>
-              </NavLink>
-            );
-          })}
-        </nav>
-
-        {/* Gradient Theme Modal */}
-        {themeOpen && (
-          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-            <div className="bg-white dark:bg-stone-900 rounded-2xl p-6 max-w-sm w-full space-y-4">
-              <div className="flex justify-between items-center">
-                <h3 className="font-bold">Custom Gradient Theme</h3>
-                <button onClick={() => setThemeOpen(false)}><X className="w-5 h-5" /></button>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                {GRADIENT_PRESETS.map((p) => (
-                  <button key={p.id} onClick={() => updateTheme(p)} className="p-2 rounded-xl border border-stone-200 dark:border-stone-700 flex items-center gap-2 text-xs font-semibold">
-                    <span className="w-5 h-5 rounded-md" style={{ background: 'linear-gradient(135deg,' + p.c1 + ',' + p.c2 + ')' }} />
-                    {p.name}
+          {/* ================= THEME PICKER DRAWER ================= */}
+          {themeDrawerOpen && (
+            <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs">
+              <div className="bg-white dark:bg-stone-900 border-l border-stone-200 dark:border-stone-800 w-full max-w-xs h-full p-5 shadow-2xl space-y-5 overflow-y-auto">
+                <div className="flex items-center justify-between pb-3 border-b border-stone-100 dark:border-stone-800">
+                  <h3 className="font-bold text-base">Gradient Theme</h3>
+                  <button
+                    onClick={() => setThemeDrawerOpen(false)}
+                    className="p-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800"
+                  >
+                    <X className="w-4 h-4" />
                   </button>
-                ))}
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="text-xs">Color 1 <input type="color" value={gradient.c1} onChange={(e) => updateTheme({ ...gradient, c1: e.target.value })} className="block w-full h-9 mt-1" /></label>
-                <label className="text-xs">Color 2 <input type="color" value={gradient.c2} onChange={(e) => updateTheme({ ...gradient, c2: e.target.value })} className="block w-full h-9 mt-1" /></label>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  {GRADIENT_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      onClick={() => {
+                        setGradientConfig({
+                          presetId: preset.id,
+                          c1: preset.c1,
+                          c2: preset.c2,
+                          angle: preset.angle
+                        });
+                        notify(`Applied ${preset.name} theme.`);
+                      }}
+                      className="p-2.5 rounded-xl border border-stone-200 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 flex items-center gap-2 text-left"
+                    >
+                      <span
+                        style={{ background: buildGradientCSS(preset) }}
+                        className="w-6 h-6 rounded-lg shrink-0"
+                      />
+                      <span className="text-xs font-semibold truncate">{preset.name}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {toast && <div className="fixed bottom-20 md:bottom-6 right-5 px-4 py-2 rounded-xl bg-stone-900 text-white text-xs shadow-lg">{toast}</div>}
-      </div>
+          {/* ================= TOAST ================= */}
+          {toast && (
+            <div className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-50 px-4 py-2.5 rounded-xl bg-stone-900 dark:bg-white text-white dark:text-stone-900 text-xs sm:text-sm font-medium shadow-xl">
+              {toast}
+            </div>
+          )}
+        </div>
+      </ProtectedRoute>
     </div>
+  );
+}
+
+// ============================================================================
+// ROOT EXPORT (Works whether main.jsx wraps <BrowserRouter> or not)
+// ============================================================================
+
+export default function App() {
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return <AppShell />;
+  }
+  return (
+    <BrowserRouter>
+      <AppShell />
+    </BrowserRouter>
   );
 }
