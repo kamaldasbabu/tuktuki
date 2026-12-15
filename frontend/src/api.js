@@ -1,50 +1,73 @@
-const API_BASE = '/api';
+/**
+ * Centralized API Client for LifeLog Frontend.
+ * Automatically attaches the JWT Bearer token from localStorage to every request.
+ */
 
-async function request(path, options = {}) {
-  const res = await fetch(API_BASE + path, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options
+const getAuthHeaders = (hasBody = false) => {
+  const token = localStorage.getItem('lifelog_token');
+  const headers = {};
+  if (hasBody) headers['Content-Type'] = 'application/json';
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+};
+
+async function request(url, { method = 'GET', body } = {}) {
+  const res = await fetch(url, {
+    method,
+    headers: getAuthHeaders(body !== undefined),
+    body: body !== undefined ? JSON.stringify(body) : undefined
   });
+
+  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    let msg = 'Request failed with status ' + res.status;
-    try {
-      const errData = await res.json();
-      if (errData.error || errData.message) msg = errData.error || errData.message;
-    } catch {}
-    throw new Error(msg);
+    throw new Error(data.error || `Request failed (HTTP ${res.status})`);
   }
-  return res.json();
+  return data;
 }
 
 export const api = {
   // Tasks
-  getTasks: () => request('/tasks'),
-  createTask: (data) => request('/tasks', { method: 'POST', body: JSON.stringify(data) }),
-  updateTask: (id, data) => request('/tasks/' + id, { method: 'PATCH', body: JSON.stringify(data) }),
-  deleteTask: (id) => request('/tasks/' + id, { method: 'DELETE' }),
+  getTasks: () => request('/api/tasks'),
+  createTask: (payload) => request('/api/tasks', { method: 'POST', body: payload }),
+  updateTask: (id, payload) => request(`/api/tasks/${id}`, { method: 'PATCH', body: payload }),
+  deleteTask: (id) => request(`/api/tasks/${id}`, { method: 'DELETE' }),
+  tasks: {
+    list: () => request('/api/tasks'),
+    create: (payload) => request('/api/tasks', { method: 'POST', body: payload }),
+    update: (id, payload) => request(`/api/tasks/${id}`, { method: 'PATCH', body: payload }),
+    remove: (id) => request(`/api/tasks/${id}`, { method: 'DELETE' })
+  },
 
   // Diary
-  getDiary: () => request('/diary'),
-  createDiary: (data) => request('/diary', { method: 'POST', body: JSON.stringify(data) }),
-  deleteDiary: (id) => request('/diary/' + id, { method: 'DELETE' }),
+  getDiary: () => request('/api/diary'),
+  createDiary: (payload) => request('/api/diary', { method: 'POST', body: payload }),
+  updateDiary: (id, payload) => request(`/api/diary/${id}`, { method: 'PATCH', body: payload }),
+  deleteDiary: (id) => request(`/api/diary/${id}`, { method: 'DELETE' }),
+  diary: {
+    list: () => request('/api/diary'),
+    create: (payload) => request('/api/diary', { method: 'POST', body: payload }),
+    update: (id, payload) => request(`/api/diary/${id}`, { method: 'PATCH', body: payload }),
+    remove: (id) => request(`/api/diary/${id}`, { method: 'DELETE' })
+  },
 
-  // Transactions (Spend Analyzer)
-  getTransactions: () => request('/transactions'),
-  createTransaction: (data) => request('/transactions', { method: 'POST', body: JSON.stringify(data) }),
-  deleteTransaction: (id) => request('/transactions/' + id, { method: 'DELETE' }),
+  // Transactions
+  getTransactions: () => request('/api/transactions'),
+  createTransaction: (payload) => request('/api/transactions', { method: 'POST', body: payload }),
+  deleteTransaction: (id) => request(`/api/transactions/${id}`, { method: 'DELETE' }),
 
   // Events
-  getEvents: () => request('/events'),
-  createEvent: (data) => request('/events', { method: 'POST', body: JSON.stringify(data) }),
-  deleteEvent: (id) => request('/events/' + id, { method: 'DELETE' }),
+  getEvents: () => request('/api/events'),
+  createEvent: (payload) => request('/api/events', { method: 'POST', body: payload }),
+  updateEvent: (id, payload) => request(`/api/events/${id}`, { method: 'PATCH', body: payload }),
+  deleteEvent: (id) => request(`/api/events/${id}`, { method: 'DELETE' }),
 
-  // Year Goals
-  getGoals: () => request('/goals'),
-  createGoal: (data) => request('/goals', { method: 'POST', body: JSON.stringify(data) }),
-  updateGoal: (id, progress) => request('/goals/' + id, { method: 'PATCH', body: JSON.stringify({ progress }) }),
-  deleteGoal: (id) => request('/goals/' + id, { method: 'DELETE' }),
+  // Goals
+  getGoals: () => request('/api/goals'),
+  createGoal: (payload) => request('/api/goals', { method: 'POST', body: payload }),
+  updateGoal: (id, payload) => request(`/api/goals/${id}`, { method: 'PATCH', body: payload }),
+  deleteGoal: (id) => request(`/api/goals/${id}`, { method: 'DELETE' }),
 
   // Settings
-  getSettings: () => request('/settings'),
-  saveSetting: (key, value) => request('/settings/' + key, { method: 'PUT', body: JSON.stringify({ value }) })
+  getSettings: () => request('/api/settings'),
+  updateSetting: (key, value) => request(`/api/settings/${key}`, { method: 'PUT', body: { value } })
 };

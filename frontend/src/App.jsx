@@ -187,7 +187,9 @@ function AppShell() {
     if (!token) return;
     try {
       const fetchJson = async (url) => {
-        const r = await fetch(url);
+        const r = await fetch(url, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
         return r.ok ? r.json() : [];
       };
 
