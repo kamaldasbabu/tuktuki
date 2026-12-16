@@ -1,4 +1,5 @@
 import express from 'express';
+import http from 'http';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import pg from 'pg';
@@ -6,6 +7,7 @@ import { pool } from './db.js';
 import { prisma } from './prisma.js';
 import { ensureSchemas } from './services/schemaService.js';
 import { requireAuth } from './middleware/authMiddleware.js';
+import { initSocketServer } from './socket.js';
 
 // Module Routers
 import authRoutes from './routes/authRoutes.js';
@@ -15,6 +17,7 @@ import transactionRoutes from './routes/transactionRoutes.js';
 import eventRoutes from './routes/eventRoutes.js';
 import goalRoutes from './routes/goalRoutes.js';
 import settingRoutes from './routes/settingRoutes.js';
+import chatRoutes from './routes/chatRoutes.js';
 
 // Return PostgreSQL DATE columns (OID 1082) as raw 'YYYY-MM-DD' strings
 // Prevents local-midnight -> UTC conversion (-1 day shift in IST)
@@ -43,6 +46,11 @@ app.use(
 );
 app.use(express.json({ limit: '5mb' }));
 
+// Attach Socket.IO WebSocket server to the same HTTP server & port
+const httpServer = http.createServer(app);
+const io = initSocketServer(httpServer, allowedOrigins);
+app.set('io', io);
+
 // Health Check
 app.get('/api/health', async (_req, res) => {
   try {
@@ -62,9 +70,10 @@ app.use('/api/transactions', requireAuth, transactionRoutes);
 app.use('/api/events', requireAuth, eventRoutes);
 app.use('/api/goals', requireAuth, goalRoutes);
 app.use('/api/settings', requireAuth, settingRoutes);
+app.use('/api/chat', requireAuth, chatRoutes);
 
-// Start Server
-app.listen(PORT, async () => {
+// Start HTTP + WebSocket Server
+httpServer.listen(PORT, async () => {
   await ensureSchemas();
-  console.log(`LifeLog API running at http://localhost:${PORT}`);
+  console.log(`LifeLog API + WebSocket running at http://localhost:${PORT}`);
 });

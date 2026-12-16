@@ -43,6 +43,8 @@ transactions Transaction[]
 events       Event[]
 yearGoals    YearGoal[]
 settings     UserSetting[]
+sentMessages     ChatMessage[] @relation("SentMessages")
+receivedMessages ChatMessage[] @relation("ReceivedMessages")
 
 @@map("users")
 }
@@ -192,4 +194,20 @@ user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
 @@id([userId, key])
 @@map("user_settings")
+}
+
+model ChatMessage {
+id         Int       @id @default(autoincrement())
+senderId   Int       @map("sender_id")
+receiverId Int       @map("receiver_id")
+content    String
+readAt     DateTime? @map("read_at") @db.Timestamptz(6)
+createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+sender   User @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+receiver User @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+
+@@index([senderId, receiverId, createdAt], map: "idx_chat_pair_created")
+@@index([receiverId, readAt], map: "idx_chat_unread")
+@@map("chat_messages")
 }

@@ -94,8 +94,20 @@ export async function ensureSchemas() {
         updated_at TIMESTAMPTZ DEFAULT NOW(),
         PRIMARY KEY (user_id, key)
       );
+
+      -- Real-time 1-to-1 Chat Messages table
+      CREATE TABLE IF NOT EXISTS chat_messages (
+        id SERIAL PRIMARY KEY,
+        sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        receiver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        content TEXT NOT NULL,
+        read_at TIMESTAMPTZ DEFAULT NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_chat_pair_created ON chat_messages(sender_id, receiver_id, created_at);
+      CREATE INDEX IF NOT EXISTS idx_chat_unread ON chat_messages(receiver_id, read_at);
     `);
-    console.log('Database schemas verified (users, per-user modules & user_settings).');
+    console.log('Database schemas verified (users, per-user modules, user_settings & chat_messages).');
   } catch (err) {
     console.error('Schema verification warning:', err.message);
   }

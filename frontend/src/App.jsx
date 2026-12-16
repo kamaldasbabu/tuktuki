@@ -16,6 +16,7 @@ import {
   Wallet,
   Calendar as CalendarIcon,
   Target,
+  MessageCircle,
   ShieldCheck,
   Settings,
   LogOut,
@@ -28,6 +29,7 @@ import {
   X
 } from 'lucide-react';
 import { api, clearApiCache } from './api.js';
+import { getSocket, disconnectSocket } from './socket.js';
 
 // Pages
 import TodayPage from './pages/TodayPage.jsx';
@@ -36,6 +38,7 @@ import DiaryPage from './pages/DiaryPage.jsx';
 import SpendPage from './pages/SpendPage.jsx';
 import EventsPage from './pages/EventsPage.jsx';
 import PlannerPage from './pages/PlannerPage.jsx';
+import ChatPage from './pages/ChatPage.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import RegisterPage from './pages/RegisterPage.jsx';
 import AdminPanelPage from './pages/AdminPanelPage.jsx';
@@ -141,6 +144,8 @@ function AppShell() {
   const [events, setEvents] = useState([]);
   const [goals, setGoals] = useState([]);
   const [monthlyBudget, setMonthlyBudget] = useState(45000);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [onlineUserIds, setOnlineUserIds] = useState([]);
 
   const gradientCSS = useMemo(() => buildGradientCSS(gradientConfig), [gradientConfig]);
   const activeFontStack = useMemo(
@@ -244,13 +249,14 @@ function AppShell() {
       if (!token) return;
       try {
         const opts = force ? { force: true } : undefined;
-        const [tData, dData, txnData, evData, gData, settingsData] = await Promise.all([
+        const [tData, dData, txnData, evData, gData, settingsData, unreadData] = await Promise.all([
           api.getTasks(opts),
           api.getDiary(opts),
           api.getTransactions(opts),
           api.getEvents(opts),
           api.getGoals(opts),
-          api.getSettings(opts)
+          api.getSettings(opts),
+          api.getChatUnreadCount(opts).catch(() => ({ unreadCount: 0 }))
         ]);
 
         setTasks(Array.isArray(tData) ? tData : []);
@@ -258,6 +264,7 @@ function AppShell() {
         setTransactions(Array.isArray(txnData) ? txnData : []);
         setEvents(Array.isArray(evData) ? evData : []);
         setGoals(Array.isArray(gData) ? gData : []);
+        setUnreadChatCount(Number(unreadData?.unreadCount) || 0);
         if (settingsData?.monthly_budget !== undefined) {
           setMonthlyBudget(Number(settingsData.monthly_budget) || 45000);
         }
@@ -283,6 +290,32 @@ function AppShell() {
     }
   }, [isAuthenticated, loadAllData]);
 
+  // Global Socket.IO listener for live online presence & sidebar unread chat badge
+  useEffect(() => {
+    if (!isAuthenticated || !token || !user?.id) return;
+    const socket = getSocket(token);
+    if (!socket) return;
+
+    const handlePresence = ({ onlineUserIds: ids }) => {
+      setOnlineUserIds(Array.isArray(ids) ? ids : []);
+    };
+
+    const handleGlobalMessage = (msg) => {
+      if (!msg) return;
+      if (Number(msg.receiverId) === Number(user.id) && location.pathname !== '/chat') {
+        setUnreadChatCount((prev) => prev + 1);
+      }
+    };
+
+    socket.on('chat:presence', handlePresence);
+    socket.on('chat:message', handleGlobalMessage);
+
+    return () => {
+      socket.off('chat:presence', handlePresence);
+      socket.off('chat:message', handleGlobalMessage);
+    };
+  }, [isAuthenticated, token, user?.id, location.pathname]);
+
   // Auth Callbacks
   const handleAuthSuccess = (data) => {
     clearApiCache();
@@ -293,6 +326,7 @@ function AppShell() {
   };
 
   const handleLogout = () => {
+    disconnectSocket();
     localStorage.removeItem('lifelog_token');
     localStorage.removeItem('lifelog_user');
     clearApiCache();
@@ -303,6 +337,8 @@ function AppShell() {
     setTransactions([]);
     setEvents([]);
     setGoals([]);
+    setUnreadChatCount(0);
+    setOnlineUserIds([]);
     notify('You have been logged out.');
     navigate('/login', { replace: true });
   };
@@ -315,13 +351,14 @@ function AppShell() {
       { to: '/spend', label: 'Spend Analyzer', icon: Wallet },
       { to: '/events', label: 'Event Store', icon: CalendarIcon },
       { to: '/planner', label: 'Year Planner', icon: Target },
+      { to: '/chat', label: 'Chat', icon: MessageCircle, badge: unreadChatCount },
       { to: '/settings', label: 'Settings', icon: Settings }
     ];
     if (user?.role === 'admin') {
       items.push({ to: '/admin', label: 'Admin Panel', icon: ShieldCheck });
     }
     return items;
-  }, [user]);
+  }, [user, unreadChatCount]);
 
   const currentPageTitle =
     navItems.find((n) => (n.end ? location.pathname === n.to : location.pathname.startsWith(n.to)))
@@ -415,7 +452,7 @@ function AppShell() {
                     end={item.end}
                     style={({ isActive }) => (isActive ? { background: gradientCSS } : undefined)}
                     className={({ isActive }) =>
-                      `w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
+                      `w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all relative ${
                         isActive
                           ? 'text-white shadow-sm'
                           : 'text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800/70'
@@ -424,7 +461,15 @@ function AppShell() {
                     title={sidebarCollapsed ? item.label : undefined}
                   >
                     <Icon className="w-5 h-5 shrink-0" />
-                    {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                    {!sidebarCollapsed && <span className="truncate flex-1">{item.label}</span>}
+                    {!sidebarCollapsed && item.badge > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold">
+                        {item.badge}
+                      </span>
+                    )}
+                    {sidebarCollapsed && item.badge > 0 && (
+                      <span className="absolute top-1.5 right-2 w-2 h-2 rounded-full bg-rose-500" />
+                    )}
                   </NavLink>
                 );
               })}
@@ -602,6 +647,19 @@ function AppShell() {
                   }
                 />
                 <Route
+                  path="/chat"
+                  element={
+                    <ChatPage
+                      currentUser={user}
+                      onlineUserIds={onlineUserIds}
+                      onUnreadChange={setUnreadChatCount}
+                      gradientCSS={gradientCSS}
+                      notify={notify}
+                      showToast={notify}
+                    />
+                  }
+                />
+                <Route
                   path="/settings"
                   element={
                     <SettingsPage
@@ -653,12 +711,17 @@ function AppShell() {
                   end={item.end}
                   style={({ isActive }) => (isActive ? { color: gradientConfig.c1 } : undefined)}
                   className={({ isActive }) =>
-                    `flex flex-col items-center justify-center py-1 px-1.5 rounded-xl min-w-[48px] ${
+                    `relative flex flex-col items-center justify-center py-1 px-1.5 rounded-xl min-w-[48px] ${
                       isActive ? 'font-bold' : 'text-stone-500 dark:text-stone-400'
                     }`
                   }
                 >
                   <Icon className="w-5 h-5" />
+                  {item.badge > 0 && (
+                    <span className="absolute top-0.5 right-2 px-1 min-w-[14px] h-[14px] rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">
+                      {item.badge}
+                    </span>
+                  )}
                   <span className="text-[10px] font-medium mt-0.5 truncate">
                     {item.label.split(' ')[0]}
                   </span>

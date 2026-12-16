@@ -180,7 +180,16 @@ export const api = {
   // Settings & Profile
   getSettings: (opts) => cachedGet('/api/settings', opts),
   updateSetting: (key, value) => mutate('PUT', `/api/settings/${key}`, { value }),
-  updateProfile: (payload) => mutate('PATCH', '/api/settings/profile', payload)
+  updateProfile: (payload) => mutate('PATCH', '/api/settings/profile', payload),
+
+  // Real-Time Chat
+  getChatContacts: (opts) => cachedGet('/api/chat/contacts', { ttl: 5000, ...opts }),
+  getChatUnreadCount: (opts) => cachedGet('/api/chat/unread-count', { ttl: 5000, ...opts }),
+  getChatMessages: (peerId, limit = 120) =>
+    cachedGet(`/api/chat/messages/${peerId}`, { params: { limit }, force: true, ttl: 0 }),
+  sendChatMessage: (peerId, content) =>
+    mutate('POST', `/api/chat/messages/${peerId}`, { content }),
+  markChatRead: (peerId) => mutate('PATCH', `/api/chat/read/${peerId}`)
 };
 
 export default api;
