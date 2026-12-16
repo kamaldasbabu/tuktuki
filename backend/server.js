@@ -18,6 +18,7 @@ import eventRoutes from './routes/eventRoutes.js';
 import goalRoutes from './routes/goalRoutes.js';
 import settingRoutes from './routes/settingRoutes.js';
 import chatRoutes from './routes/chatRoutes.js';
+import videoRoutes from './routes/videoRoutes.js';
 
 // Return PostgreSQL DATE columns (OID 1082) as raw 'YYYY-MM-DD' strings
 // Prevents local-midnight -> UTC conversion (-1 day shift in IST)
@@ -71,6 +72,7 @@ app.use('/api/events', requireAuth, eventRoutes);
 app.use('/api/goals', requireAuth, goalRoutes);
 app.use('/api/settings', requireAuth, settingRoutes);
 app.use('/api/chat', requireAuth, chatRoutes);
+app.use('/api/video', requireAuth, videoRoutes);
 
 // Start HTTP + WebSocket Server
 httpServer.listen(PORT, async () => {

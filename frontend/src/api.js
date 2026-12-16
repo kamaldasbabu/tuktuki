@@ -193,7 +193,11 @@ export const api = {
     }),
   sendChatMessage: (peerId, content) =>
     mutate('POST', `/api/chat/messages/${peerId}`, { content }),
-  markChatRead: (peerId) => mutate('PATCH', `/api/chat/read/${peerId}`)
+  markChatRead: (peerId) => mutate('PATCH', `/api/chat/read/${peerId}`),
+
+  // Video & Audio Call Service (Isolated WebRTC Service)
+  getVideoConfig: (opts) => cachedGet('/api/video/config', { ttl: 30000, ...opts }),
+  getVideoContacts: (opts) => cachedGet('/api/video/contacts', { ttl: 10000, ...opts })
 };
 
 export default api;

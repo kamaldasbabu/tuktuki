@@ -17,6 +17,7 @@ import {
   Calendar as CalendarIcon,
   Target,
   MessageCircle,
+  Video,
   ShieldCheck,
   Settings,
   LogOut,
@@ -30,6 +31,7 @@ import {
 } from 'lucide-react';
 import { api, clearApiCache } from './api.js';
 import { getSocket, disconnectSocket } from './socket.js';
+import { disconnectVideoSocket } from './videoSocket.js';
 
 // Pages
 import TodayPage from './pages/TodayPage.jsx';
@@ -39,6 +41,7 @@ import SpendPage from './pages/SpendPage.jsx';
 import EventsPage from './pages/EventsPage.jsx';
 import PlannerPage from './pages/PlannerPage.jsx';
 import ChatPage from './pages/ChatPage.jsx';
+import VideoCallPage from './pages/VideoCallPage.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import RegisterPage from './pages/RegisterPage.jsx';
 import AdminPanelPage from './pages/AdminPanelPage.jsx';
@@ -230,6 +233,8 @@ function AppShell() {
   // Listen for global 401 session expiration from Axios interceptor
   useEffect(() => {
     const onUnauthorized = () => {
+      disconnectSocket();
+      disconnectVideoSocket();
       setToken('');
       setUser(null);
       setTasks([]);
@@ -340,6 +345,7 @@ function AppShell() {
 
   const handleLogout = () => {
     disconnectSocket();
+    disconnectVideoSocket();
     localStorage.removeItem('lifelog_token');
     localStorage.removeItem('lifelog_user');
     clearApiCache();
@@ -355,7 +361,8 @@ function AppShell() {
     notify('You have been logged out.');
     navigate('/login', { replace: true });
   };
-  // Navigation items (Settings shown for all users, Admin Panel shown only to admins)
+
+  // Navigation items (Video Call added as a separate, modular service page)
   const navItems = useMemo(() => {
     const items = [
       { to: '/', label: 'Today', icon: LayoutDashboard, end: true },
@@ -365,6 +372,7 @@ function AppShell() {
       { to: '/events', label: 'Event Store', icon: CalendarIcon },
       { to: '/planner', label: 'Year Planner', icon: Target },
       { to: '/chat', label: 'Chat', icon: MessageCircle, badge: unreadChatCount },
+      { to: '/video', label: 'Video Call', icon: Video },
       { to: '/settings', label: 'Settings', icon: Settings }
     ];
     if (user?.role === 'admin') {
@@ -666,6 +674,17 @@ function AppShell() {
                       currentUser={user}
                       onlineUserIds={onlineUserIds}
                       onUnreadChange={setUnreadChatCount}
+                      gradientCSS={gradientCSS}
+                      notify={notify}
+                      showToast={notify}
+                    />
+                  }
+                />
+                <Route
+                  path="/video"
+                  element={
+                    <VideoCallPage
+                      currentUser={user}
                       gradientCSS={gradientCSS}
                       notify={notify}
                       showToast={notify}

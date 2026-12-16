@@ -1,6 +1,7 @@
 import { Server } from 'socket.io';
 import { verifyToken } from './services/authService.js';
 import * as chatService from './services/chatService.js';
+import { initVideoSocketNamespace } from './services/videoSocketService.js';
 
 // Tracks active socket IDs per userId: Map<number, Set<string>>
 const onlineSocketsByUser = new Map();
@@ -12,7 +13,8 @@ const getOnlineUserIds = () =>
 
 /**
  * Attaches Socket.IO to the existing HTTP server with JWT authentication,
- * online presence tracking, real-time messaging, typing indicators, and read receipts.
+ * online presence tracking, real-time messaging, typing indicators, and read receipts,
+ * plus mounts the isolated `/video` namespace for WebRTC calls.
  */
 export function initSocketServer(httpServer, allowedOrigins = ['http://localhost:5173']) {
   const io = new Server(httpServer, {
@@ -29,7 +31,7 @@ export function initSocketServer(httpServer, allowedOrigins = ['http://localhost
     pingTimeout: 20000
   });
 
-  // Authenticate every WebSocket handshake using the user's existing JWT token
+  // Authenticate every WebSocket handshake on default Chat namespace (`/`)
   io.use((socket, next) => {
     try {
       const authToken =
@@ -139,6 +141,9 @@ export function initSocketServer(httpServer, allowedOrigins = ['http://localhost
       io.emit('chat:presence', { onlineUserIds: getOnlineUserIds() });
     });
   });
+
+  // Mount isolated Video Call Service namespace (`/video`)
+  initVideoSocketNamespace(io);
 
   return io;
 }
