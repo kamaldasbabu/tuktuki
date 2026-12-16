@@ -11,12 +11,13 @@ export async function listContacts(req, res) {
 
 export async function getMessages(req, res) {
   try {
-    const messages = await chatService.getConversationMessages(
+    const result = await chatService.getConversationMessages(
       req.user.id,
       req.params.peerId,
-      req.query.limit
+      req.query.limit,
+      req.query.beforeId
     );
-    res.json(messages);
+    res.json(result);
   } catch (err) {
     res.status(err.statusCode || 500).json({ error: err.message });
   }

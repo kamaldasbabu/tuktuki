@@ -4,8 +4,11 @@ import * as chatService from './services/chatService.js';
 
 // Tracks active socket IDs per userId: Map<number, Set<string>>
 const onlineSocketsByUser = new Map();
+// Tracks userIds that manually checked "Appear Offline"
+const manualOfflineUsers = new Set();
 
-const getOnlineUserIds = () => Array.from(onlineSocketsByUser.keys());
+const getOnlineUserIds = () =>
+  Array.from(onlineSocketsByUser.keys()).filter((uid) => !manualOfflineUsers.has(uid));
 
 /**
  * Attaches Socket.IO to the existing HTTP server with JWT authentication,
@@ -66,6 +69,16 @@ export function initSocketServer(httpServer, allowedOrigins = ['http://localhost
 
     // Broadcast updated online user list to all connected clients
     io.emit('chat:presence', { onlineUserIds: getOnlineUserIds() });
+
+    // 0. Manual "Appear Offline" toggle
+    socket.on('chat:set_presence', ({ appearOffline } = {}) => {
+      if (appearOffline) {
+        manualOfflineUsers.add(userId);
+      } else {
+        manualOfflineUsers.delete(userId);
+      }
+      io.emit('chat:presence', { onlineUserIds: getOnlineUserIds() });
+    });
 
     // 1. Send a real-time message (persists to PostgreSQL via Prisma first)
     socket.on('chat:send', async (payload = {}, ack) => {

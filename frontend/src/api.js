@@ -185,8 +185,12 @@ export const api = {
   // Real-Time Chat
   getChatContacts: (opts) => cachedGet('/api/chat/contacts', { ttl: 5000, ...opts }),
   getChatUnreadCount: (opts) => cachedGet('/api/chat/unread-count', { ttl: 5000, ...opts }),
-  getChatMessages: (peerId, limit = 120) =>
-    cachedGet(`/api/chat/messages/${peerId}`, { params: { limit }, force: true, ttl: 0 }),
+  getChatMessages: (peerId, { limit = 50, beforeId } = {}) =>
+    cachedGet(`/api/chat/messages/${peerId}`, {
+      params: { limit, ...(beforeId ? { beforeId } : {}) },
+      force: true,
+      ttl: 0
+    }),
   sendChatMessage: (peerId, content) =>
     mutate('POST', `/api/chat/messages/${peerId}`, { content }),
   markChatRead: (peerId) => mutate('PATCH', `/api/chat/read/${peerId}`)

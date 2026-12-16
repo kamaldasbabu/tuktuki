@@ -300,6 +300,13 @@ function AppShell() {
       setOnlineUserIds(Array.isArray(ids) ? ids : []);
     };
 
+    const handleSocketConnect = () => {
+      const appearOffline = localStorage.getItem('lifelog_chat_manual_offline') === 'true';
+      if (appearOffline) {
+        socket.emit('chat:set_presence', { appearOffline: true });
+      }
+    };
+
     const handleGlobalMessage = (msg) => {
       if (!msg) return;
       if (Number(msg.receiverId) === Number(user.id) && location.pathname !== '/chat') {
@@ -307,10 +314,16 @@ function AppShell() {
       }
     };
 
+    if (socket.connected) {
+      handleSocketConnect();
+    }
+
+    socket.on('connect', handleSocketConnect);
     socket.on('chat:presence', handlePresence);
     socket.on('chat:message', handleGlobalMessage);
 
     return () => {
+      socket.off('connect', handleSocketConnect);
       socket.off('chat:presence', handlePresence);
       socket.off('chat:message', handleGlobalMessage);
     };

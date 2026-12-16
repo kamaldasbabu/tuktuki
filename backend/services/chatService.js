@@ -101,24 +101,40 @@ export async function getContactsWithSummary(currentUserId) {
 
 /**
  * Fetches chronological message history between currentUserId and peerId.
+ * Defaults to the last 50 messages and supports cursor pagination via `beforeId`.
  */
-export async function getConversationMessages(currentUserId, peerId, limit = 120) {
+export async function getConversationMessages(
+  currentUserId,
+  peerId,
+  limit = 50,
+  beforeId = null
+) {
   const uid = Number(currentUserId);
   const pid = Number(peerId);
+  const safeLimit = Math.min(200, Math.max(1, Number(limit) || 50));
+  const cursorId = beforeId ? Number(beforeId) : null;
 
   const rows = await prisma.chatMessage.findMany({
     where: {
       OR: [
         { senderId: uid, receiverId: pid },
         { senderId: pid, receiverId: uid }
-      ]
+      ],
+      ...(cursorId && { id: { lt: cursorId } })
     },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: Math.min(300, Math.max(1, Number(limit) || 120))
+    orderBy: [{ id: 'desc' }],
+    // Fetch one extra record to know whether older messages still exist
+    take: safeLimit + 1
   });
 
+  const hasMore = rows.length > safeLimit;
+  const pageRows = hasMore ? rows.slice(0, safeLimit) : rows;
+
   // Return oldest -> newest for natural chat scroll order
-  return rows.reverse().map(mapMessageRow);
+  return {
+    messages: pageRows.reverse().map(mapMessageRow),
+    hasMore
+  };
 }
 
 /**
