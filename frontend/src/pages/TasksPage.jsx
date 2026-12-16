@@ -20,7 +20,7 @@ import {
   ListTodo,
   Sparkles
 } from 'lucide-react';
-import { api } from '../api';
+import { api } from '../api.js';
 
 // ============================================================================
 // CONSTANTS & HELPERS
@@ -176,40 +176,6 @@ export default function TasksPage({
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
-
-  // Safe API helpers (works even if api.tasks methods differ)
-  const createTaskApi = async (payload) => {
-    if (api?.tasks?.create) return api.tasks.create(payload);
-    const res = await fetch('/api/tasks', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  };
-
-  const updateTaskApi = async (id, payload) => {
-    if (api?.tasks?.update) return api.tasks.update(id, payload);
-    const res = await fetch(`/api/tasks/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  };
-
-  const removeTaskApi = async (id) => {
-    if (api?.tasks?.remove) return api.tasks.remove(id);
-    if (api?.tasks?.delete) return api.tasks.delete(id);
-    const res = await fetch(`/api/tasks/${id}`, { method: 'DELETE' });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  };
 
   // Add / Edit Form State (Default time: whole day 00:00 to 23:59)
   const [editingId, setEditingId] = useState(null);
@@ -379,7 +345,7 @@ export default function TasksPage({
     try {
       setSaving(true);
       if (editingId) {
-        const updated = await updateTaskApi(editingId, payload);
+        const updated = await api.updateTask(editingId, payload);
         if (setTasks) {
           setTasks((prev) => prev.map((t) => (t.id === editingId ? updated : t)));
         }
@@ -389,7 +355,7 @@ export default function TasksPage({
             : 'Task updated.'
         );
       } else {
-        const created = await createTaskApi(payload);
+        const created = await api.createTask(payload);
         if (setTasks) {
           setTasks((prev) => [created, ...prev]);
         }
@@ -409,7 +375,7 @@ export default function TasksPage({
   const handleToggleStatus = async (task) => {
     const nextStatus = task.status === 'Done' ? 'Plan' : 'Done';
     try {
-      const updated = await updateTaskApi(task.id, { status: nextStatus });
+      const updated = await api.updateTask(task.id, { status: nextStatus });
       if (setTasks) {
         setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
       }
@@ -417,7 +383,7 @@ export default function TasksPage({
       // Auto-schedule next occurrence when a repeating task is completed
       if (nextStatus === 'Done' && task.recurrence && task.recurrence !== 'None') {
         const nextDate = getNextOccurrenceDate(task.date, task.recurrence, task.repeatDays);
-        const createdNext = await createTaskApi({
+        const createdNext = await api.createTask({
           name: task.name,
           status: 'Plan',
           date: nextDate,
@@ -446,7 +412,7 @@ export default function TasksPage({
 
   const handleTogglePin = async (task) => {
     try {
-      const updated = await updateTaskApi(task.id, { isPinned: !task.isPinned });
+      const updated = await api.updateTask(task.id, { isPinned: !task.isPinned });
       if (setTasks) {
         setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
       }
@@ -463,7 +429,7 @@ export default function TasksPage({
         task.recurrence && task.recurrence !== 'None'
           ? getNextOccurrenceDate(task.date, task.recurrence, task.repeatDays)
           : task.date;
-      const created = await createTaskApi({
+      const created = await api.createTask({
         name: task.name,
         status: 'Plan',
         date: targetDate,
@@ -490,7 +456,7 @@ export default function TasksPage({
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     try {
-      await removeTaskApi(deleteTarget.id);
+      await api.deleteTask(deleteTarget.id);
       if (setTasks) {
         setTasks((prev) => prev.filter((t) => t.id !== deleteTarget.id));
       }

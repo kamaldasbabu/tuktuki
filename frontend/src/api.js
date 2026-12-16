@@ -1,78 +1,186 @@
-/**
- * Centralized API Client for LifeLog Frontend.
- * Automatically attaches the JWT Bearer token from localStorage to every request.
- */
+import axios from 'axios';
 
-const getAuthHeaders = (hasBody = false) => {
-  const token = localStorage.getItem('lifelog_token');
-  const headers = {};
-  if (hasBody) headers['Content-Type'] = 'application/json';
-  if (token) headers.Authorization = `Bearer ${token}`;
-  return headers;
+// ============================================================================
+// BASE URL & AXIOS INSTANCE CONFIGURATION
+// ============================================================================
+
+export const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.PROD ? 'https://api-9fh6.onrender.com' : '')
+).replace(/\/+$/, '');
+
+export const apiUrl = (path) => {
+  if (!path) return API_BASE_URL;
+  if (/^https?:\/\//i.test(path)) return path;
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  return `${API_BASE_URL}${normalized}`;
 };
 
-async function request(url, { method = 'GET', body } = {}) {
-  const res = await fetch(url, {
-    method,
-    headers: getAuthHeaders(body !== undefined),
-    body: body !== undefined ? JSON.stringify(body) : undefined
-  });
-
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.error || `Request failed (HTTP ${res.status})`);
+export const axiosClient = axios.create({
+  baseURL: API_BASE_URL,
+  timeout: 20000,
+  headers: {
+    'Content-Type': 'application/json'
   }
-  return data;
+});
+
+// ============================================================================
+// REQUEST & RESPONSE INTERCEPTORS (AUTO-TOKEN + GLOBAL ERROR / 401 HANDLING)
+// ============================================================================
+
+axiosClient.interceptors.request.use(
+  (config) => {
+    const token = localStorage.getItem('lifelog_token');
+    if (token) {
+      config.headers = config.headers || {};
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
+
+axiosClient.interceptors.response.use(
+  (response) => response.data,
+  (error) => {
+    const status = error?.response?.status;
+    const requestUrl = String(error?.config?.url || '');
+    const isAuthEndpoint =
+      requestUrl.includes('/api/auth/login') || requestUrl.includes('/api/auth/register');
+
+    // Automatically notify App.jsx if the session token has expired
+    if (status === 401 && !isAuthEndpoint) {
+      localStorage.removeItem('lifelog_token');
+      localStorage.removeItem('lifelog_user');
+      clearApiCache();
+      window.dispatchEvent(new Event('lifelog:unauthorized'));
+    }
+
+    const message =
+      error?.response?.data?.error ||
+      error?.response?.data?.message ||
+      (error?.code === 'ECONNABORTED'
+        ? 'Server request timed out. Please try again.'
+        : error?.message) ||
+      'Request failed';
+
+    return Promise.reject(new Error(message));
+  }
+);
+
+// ============================================================================
+// GET DEDUPLICATION & SHORT-LIVED RESPONSE CACHE
+// ============================================================================
+
+const inFlightGets = new Map();
+const responseCache = new Map();
+const DEFAULT_CACHE_TTL_MS = 15000; // 15 seconds
+
+export function clearApiCache(prefix = '') {
+  if (!prefix) {
+    responseCache.clear();
+    return;
+  }
+  for (const key of responseCache.keys()) {
+    if (key.startsWith(prefix)) {
+      responseCache.delete(key);
+    }
+  }
 }
 
+/**
+ * Optimized GET helper:
+ * 1. Returns fresh cached data if within TTL (unless { force: true }).
+ * 2. Deduplicates identical simultaneous GET requests into a single network call.
+ */
+function cachedGet(url, { params, force = false, ttl = DEFAULT_CACHE_TTL_MS } = {}) {
+  const token = localStorage.getItem('lifelog_token') || 'anon';
+  const cacheKey = `${token}:${url}:${params ? JSON.stringify(params) : ''}`;
+
+  if (!force && ttl > 0) {
+    const cached = responseCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return Promise.resolve(cached.data);
+    }
+  }
+
+  if (inFlightGets.has(cacheKey)) {
+    return inFlightGets.get(cacheKey);
+  }
+
+  const reqPromise = axiosClient
+    .get(url, { params })
+    .then((data) => {
+      if (ttl > 0) {
+        responseCache.set(cacheKey, { data, expiresAt: Date.now() + ttl });
+      }
+      return data;
+    })
+    .finally(() => {
+      inFlightGets.delete(cacheKey);
+    });
+
+  inFlightGets.set(cacheKey, reqPromise);
+  return reqPromise;
+}
+
+/**
+ * Mutation helper that automatically clears cached GET entries after writes.
+ */
+async function mutate(method, url, data) {
+  const res = await axiosClient.request({ method, url, data });
+  clearApiCache();
+  return res;
+}
+
+// ============================================================================
+// UNIFIED API CLIENT (USED BY ALL PAGES — ZERO MANUAL FETCH OR HEADERS)
+// ============================================================================
+
 export const api = {
+  // Auth & Admin
+  login: (payload) => mutate('POST', '/api/auth/login', payload),
+  register: (payload) => mutate('POST', '/api/auth/register', payload),
+  getMe: (opts) => cachedGet('/api/auth/me', opts),
+  getAdminUsers: (opts) => cachedGet('/api/auth/admin/users', opts),
+  updateAdminUser: (id, payload) => mutate('PATCH', `/api/auth/admin/users/${id}`, payload),
+
   // Tasks
-  getTasks: () => request('/api/tasks'),
-  createTask: (payload) => request('/api/tasks', { method: 'POST', body: payload }),
-  updateTask: (id, payload) => request(`/api/tasks/${id}`, { method: 'PATCH', body: payload }),
-  deleteTask: (id) => request(`/api/tasks/${id}`, { method: 'DELETE' }),
-  tasks: {
-    list: () => request('/api/tasks'),
-    create: (payload) => request('/api/tasks', { method: 'POST', body: payload }),
-    update: (id, payload) => request(`/api/tasks/${id}`, { method: 'PATCH', body: payload }),
-    remove: (id) => request(`/api/tasks/${id}`, { method: 'DELETE' })
-  },
+  getTasks: (opts) => cachedGet('/api/tasks', opts),
+  createTask: (payload) => mutate('POST', '/api/tasks', payload),
+  updateTask: (id, payload) => mutate('PATCH', `/api/tasks/${id}`, payload),
+  deleteTask: (id) => mutate('DELETE', `/api/tasks/${id}`),
 
-  // Diary
-  getDiary: () => request('/api/diary'),
-  createDiary: (payload) => request('/api/diary', { method: 'POST', body: payload }),
-  updateDiary: (id, payload) => request(`/api/diary/${id}`, { method: 'PATCH', body: payload }),
-  deleteDiary: (id) => request(`/api/diary/${id}`, { method: 'DELETE' }),
-  diary: {
-    list: () => request('/api/diary'),
-    create: (payload) => request('/api/diary', { method: 'POST', body: payload }),
-    update: (id, payload) => request(`/api/diary/${id}`, { method: 'PATCH', body: payload }),
-    remove: (id) => request(`/api/diary/${id}`, { method: 'DELETE' })
-  },
+  // Daily Diary
+  getDiary: (opts) => cachedGet('/api/diary', opts),
+  createDiary: (payload) => mutate('POST', '/api/diary', payload),
+  updateDiary: (id, payload) => mutate('PATCH', `/api/diary/${id}`, payload),
+  deleteDiary: (id) => mutate('DELETE', `/api/diary/${id}`),
 
-  // Transactions
-  getTransactions: () => request('/api/transactions'),
-  getTransactionSummary: (month) =>
-    request(`/api/transactions/summary${month ? `?month=${encodeURIComponent(month)}` : ''}`),
-  createTransaction: (payload) => request('/api/transactions', { method: 'POST', body: payload }),
-  updateTransaction: (id, payload) =>
-    request(`/api/transactions/${id}`, { method: 'PATCH', body: payload }),
-  deleteTransaction: (id) => request(`/api/transactions/${id}`, { method: 'DELETE' }),
+  // Spend Analyzer (Transactions)
+  getTransactions: (opts) => cachedGet('/api/transactions', opts),
+  getTransactionSummary: (month, opts) =>
+    cachedGet('/api/transactions/summary', { ...opts, params: month ? { month } : undefined }),
+  createTransaction: (payload) => mutate('POST', '/api/transactions', payload),
+  updateTransaction: (id, payload) => mutate('PATCH', `/api/transactions/${id}`, payload),
+  deleteTransaction: (id) => mutate('DELETE', `/api/transactions/${id}`),
 
-  // Events
-  getEvents: () => request('/api/events'),
-  createEvent: (payload) => request('/api/events', { method: 'POST', body: payload }),
-  updateEvent: (id, payload) => request(`/api/events/${id}`, { method: 'PATCH', body: payload }),
-  deleteEvent: (id) => request(`/api/events/${id}`, { method: 'DELETE' }),
+  // Event Store
+  getEvents: (opts) => cachedGet('/api/events', opts),
+  createEvent: (payload) => mutate('POST', '/api/events', payload),
+  updateEvent: (id, payload) => mutate('PATCH', `/api/events/${id}`, payload),
+  deleteEvent: (id) => mutate('DELETE', `/api/events/${id}`),
 
-  // Goals
-  getGoals: () => request('/api/goals'),
-  createGoal: (payload) => request('/api/goals', { method: 'POST', body: payload }),
-  updateGoal: (id, payload) => request(`/api/goals/${id}`, { method: 'PATCH', body: payload }),
-  deleteGoal: (id) => request(`/api/goals/${id}`, { method: 'DELETE' }),
+  // Year Planner (Goals)
+  getGoals: (opts) => cachedGet('/api/goals', opts),
+  createGoal: (payload) => mutate('POST', '/api/goals', payload),
+  updateGoal: (id, payload) => mutate('PATCH', `/api/goals/${id}`, payload),
+  deleteGoal: (id) => mutate('DELETE', `/api/goals/${id}`),
 
-  // Settings
-  getSettings: () => request('/api/settings'),
-  updateSetting: (key, value) => request(`/api/settings/${key}`, { method: 'PUT', body: { value } }),
-  updateProfile: (payload) => request('/api/settings/profile', { method: 'PATCH', body: payload })
+  // Settings & Profile
+  getSettings: (opts) => cachedGet('/api/settings', opts),
+  updateSetting: (key, value) => mutate('PUT', `/api/settings/${key}`, { value }),
+  updateProfile: (payload) => mutate('PATCH', '/api/settings/profile', payload)
 };
+
+export default api;

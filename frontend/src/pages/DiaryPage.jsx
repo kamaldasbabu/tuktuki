@@ -501,45 +501,6 @@ export default function DiaryPage({
   const [saving, setSaving] = useState(false);
 
   // ==========================================================================
-  // SAFE API WRAPPERS (Works with or without api.updateDiary)
-  // ==========================================================================
-
-  const createDiaryApi = async (payload) => {
-    if (api?.createDiary) return api.createDiary(payload);
-    if (api?.diary?.create) return api.diary.create(payload);
-    const res = await fetch('/api/diary', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  };
-
-  const updateDiaryApi = async (id, payload) => {
-    if (api?.updateDiary) return api.updateDiary(id, payload);
-    if (api?.diary?.update) return api.diary.update(id, payload);
-    const res = await fetch(`/api/diary/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  };
-
-  const deleteDiaryApi = async (id) => {
-    if (api?.deleteDiary) return api.deleteDiary(id);
-    if (api?.diary?.remove) return api.diary.remove(id);
-    const res = await fetch(`/api/diary/${id}`, { method: 'DELETE' });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  };
-
-  // ==========================================================================
   // FILTERED ENTRIES & STATS
   // ==========================================================================
 
@@ -685,11 +646,11 @@ export default function DiaryPage({
     try {
       setSaving(true);
       if (editingEntry) {
-        const updated = await updateDiaryApi(editingEntry.id, payload);
+        const updated = await api.updateDiary(editingEntry.id, payload);
         setDiary((prev) => prev.map((d) => (d.id === editingEntry.id ? updated : d)));
         toast('Diary updated (Special Case) and re-locked.');
       } else {
-        const created = await createDiaryApi(payload);
+        const created = await api.createDiary(payload);
         setDiary((prev) => [created, ...prev]);
         toast('Diary entry saved & locked!');
       }
@@ -704,7 +665,7 @@ export default function DiaryPage({
 
   const handleToggleStar = async (entry) => {
     try {
-      const updated = await updateDiaryApi(entry.id, { isStarred: !entry.isStarred });
+      const updated = await api.updateDiary(entry.id, { isStarred: !entry.isStarred });
       setDiary((prev) => prev.map((d) => (d.id === entry.id ? updated : d)));
       if (readingEntry?.id === entry.id) setReadingEntry(updated);
       toast(!entry.isStarred ? 'Bookmarked as favorite memory.' : 'Removed bookmark.');
@@ -716,7 +677,7 @@ export default function DiaryPage({
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     try {
-      await deleteDiaryApi(deleteTarget.id);
+      await api.deleteDiary(deleteTarget.id);
       setDiary((prev) => prev.filter((d) => d.id !== deleteTarget.id));
       if (readingEntry?.id === deleteTarget.id) setReadingEntry(null);
       setDeleteTarget(null);

@@ -200,66 +200,6 @@ export default function TodayPage({
   const [savingDiary, setSavingDiary] = useState(false);
 
   // ==========================================================================
-  // SAFE API HELPERS
-  // ==========================================================================
-
-  const authHeaders = () => {
-    const token = localStorage.getItem('lifelog_token');
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {})
-    };
-  };
-
-  const patchTaskApi = async (id, payload) => {
-    if (api?.updateTask) return api.updateTask(id, payload);
-    const res = await fetch(`/api/tasks/${id}`, {
-      method: 'PATCH',
-      headers: authHeaders(),
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  };
-
-  const postTaskApi = async (payload) => {
-    if (api?.createTask) return api.createTask(payload);
-    const res = await fetch('/api/tasks', {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  };
-
-  const postEventApi = async (payload) => {
-    if (api?.createEvent) return api.createEvent(payload);
-    const res = await fetch('/api/events', {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  };
-
-  const patchEventApi = async (id, payload) => {
-    if (api?.updateEvent) return api.updateEvent(id, payload);
-    const res = await fetch(`/api/events/${id}`, {
-      method: 'PATCH',
-      headers: authHeaders(),
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  };
-
-  // ==========================================================================
   // COMPUTED DATA: TODAY'S NOTIFICATIONS, EVENTS, TASKS, BUDGET & GOALS
   // ==========================================================================
 
@@ -415,7 +355,7 @@ export default function TodayPage({
   const handleToggleTaskDone = async (task) => {
     const nextStatus = task.status === 'Done' ? 'Plan' : 'Done';
     try {
-      const updated = await patchTaskApi(task.id, { status: nextStatus });
+      const updated = await api.updateTask(task.id, { status: nextStatus });
       if (setTasks) {
         setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
       }
@@ -430,7 +370,7 @@ export default function TodayPage({
     if (!quickTaskTitle.trim()) return;
     try {
       setSavingTask(true);
-      const created = await postTaskApi({
+      const created = await api.createTask({
         name: quickTaskTitle.trim(),
         status: 'Plan',
         date: todayISO,
@@ -457,7 +397,7 @@ export default function TodayPage({
     if (!evTitle.trim()) return;
     try {
       setSavingEvent(true);
-      const created = await postEventApi({
+      const created = await api.createEvent({
         title: evTitle.trim(),
         date: evDate || todayISO,
         time: evTime || '10:00',
@@ -490,7 +430,7 @@ export default function TodayPage({
   const handleToggleEventComplete = async (ev) => {
     const nextStatus = ev.status === 'Completed' ? 'Upcoming' : 'Completed';
     try {
-      const updated = await patchEventApi(ev.id, { status: nextStatus });
+      const updated = await api.updateEvent(ev.id, { status: nextStatus });
       if (setEvents) {
         setEvents((prev) => prev.map((item) => (item.id === ev.id ? updated : item)));
       }
@@ -506,7 +446,7 @@ export default function TodayPage({
 
   const handleToggleEventReminder = async (ev) => {
     try {
-      const updated = await patchEventApi(ev.id, { reminder: !ev.reminder });
+      const updated = await api.updateEvent(ev.id, { reminder: !ev.reminder });
       if (setEvents) {
         setEvents((prev) => prev.map((item) => (item.id === ev.id ? updated : item)));
       }

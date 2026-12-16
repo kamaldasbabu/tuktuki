@@ -194,54 +194,6 @@ export default function EventsPage({
   const [syncToTask, setSyncToTask] = useState(false);
 
   // ==========================================================================
-  // SAFE API HELPERS
-  // ==========================================================================
-
-  const createEventApi = async (payload) => {
-    if (api?.createEvent) return api.createEvent(payload);
-    const token = localStorage.getItem('lifelog_token');
-    const res = await fetch('/api/events', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  };
-
-  const updateEventApi = async (id, payload) => {
-    if (api?.updateEvent) return api.updateEvent(id, payload);
-    const token = localStorage.getItem('lifelog_token');
-    const res = await fetch(`/api/events/${id}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  };
-
-  const deleteEventApi = async (id) => {
-    if (api?.deleteEvent) return api.deleteEvent(id);
-    const token = localStorage.getItem('lifelog_token');
-    const res = await fetch(`/api/events/${id}`, {
-      method: 'DELETE',
-      headers: token ? { Authorization: `Bearer ${token}` } : {}
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  };
-
-  // ==========================================================================
   // CALENDAR GRID & AGGREGATIONS
   // ==========================================================================
 
@@ -424,11 +376,11 @@ export default function EventsPage({
     try {
       setSaving(true);
       if (editingId) {
-        const updated = await updateEventApi(editingId, payload);
+        const updated = await api.updateEvent(editingId, payload);
         setEvents((prev) => prev.map((ev) => (ev.id === editingId ? updated : ev)));
         toast('Event updated.');
       } else {
-        const created = await createEventApi(payload);
+        const created = await api.createEvent(payload);
         setEvents((prev) => [...prev, created]);
         toast(
           payload.syncToTask
@@ -447,13 +399,13 @@ export default function EventsPage({
   const handleToggleCompleted = async (ev) => {
     const nextStatus = ev.status === 'Completed' ? 'Upcoming' : 'Completed';
     try {
-      const updated = await updateEventApi(ev.id, { status: nextStatus });
+      const updated = await api.updateEvent(ev.id, { status: nextStatus });
       setEvents((prev) => prev.map((item) => (item.id === ev.id ? updated : item)));
 
       // Auto-schedule next occurrence for repeating events (same as Task model!)
       if (nextStatus === 'Completed' && ev.recurrence && ev.recurrence !== 'None') {
         const nextDate = getNextOccurrenceDate(ev.date, ev.recurrence, ev.repeatDays);
-        const createdNext = await createEventApi({
+        const createdNext = await api.createEvent({
           title: ev.title,
           date: nextDate,
           time: ev.time || '10:00',
@@ -480,7 +432,7 @@ export default function EventsPage({
 
   const handleToggleReminder = async (ev) => {
     try {
-      const updated = await updateEventApi(ev.id, { reminder: !ev.reminder });
+      const updated = await api.updateEvent(ev.id, { reminder: !ev.reminder });
       setEvents((prev) => prev.map((item) => (item.id === ev.id ? updated : item)));
       toast(!ev.reminder ? 'Reminder enabled.' : 'Reminder muted.');
     } catch (err) {
@@ -494,7 +446,7 @@ export default function EventsPage({
         ev.recurrence && ev.recurrence !== 'None'
           ? getNextOccurrenceDate(ev.date, ev.recurrence, ev.repeatDays)
           : ev.date;
-      const created = await createEventApi({
+      const created = await api.createEvent({
         title: ev.title,
         date: nextDate,
         time: ev.time || '10:00',
@@ -519,7 +471,7 @@ export default function EventsPage({
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     try {
-      await deleteEventApi(deleteTarget.id);
+      await api.deleteEvent(deleteTarget.id);
       setEvents((prev) => prev.filter((e) => e.id !== deleteTarget.id));
       if (viewingEvent?.id === deleteTarget.id) setViewingEvent(null);
       setDeleteTarget(null);

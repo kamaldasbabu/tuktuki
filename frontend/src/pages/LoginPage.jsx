@@ -16,6 +16,7 @@ import {
   Target,
   ShieldCheck
 } from 'lucide-react';
+import { api } from '../api.js';
 
 // ============================================================================
 // FEATURE HIGHLIGHTS FOR LEFT SHOWCASE PANEL
@@ -57,16 +58,7 @@ export default function LoginPage({
 
     try {
       setLoading(true);
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password })
-      });
-      const data = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
-        throw new Error(data.error || 'Login failed. Please check your credentials.');
-      }
+      const data = await api.login({ email: email.trim(), password });
 
       localStorage.setItem('lifelog_token', data.token);
       localStorage.setItem('lifelog_user', JSON.stringify(data.user));

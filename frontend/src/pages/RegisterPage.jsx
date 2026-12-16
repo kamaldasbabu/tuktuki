@@ -19,6 +19,7 @@ import {
   Moon,
   UserCheck
 } from 'lucide-react';
+import { api } from '../api.js';
 
 // ============================================================================
 // PASSWORD STRENGTH HELPER
@@ -98,28 +99,19 @@ export default function RegisterPage({
 
     try {
       setLoading(true);
-      const res = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          firstName: firstName.trim(),
-          lastName: lastName.trim(),
-          dob,
-          email: email.trim(),
-          password,
-          confirmPassword,
-          phone: phone.trim(),
-          gender,
-          city: city.trim(),
-          occupation: occupation.trim(),
-          role
-        })
+      const data = await api.register({
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        dob,
+        email: email.trim(),
+        password,
+        confirmPassword,
+        phone: phone.trim(),
+        gender,
+        city: city.trim(),
+        occupation: occupation.trim(),
+        role
       });
-
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || 'Registration failed.');
-      }
 
       localStorage.setItem('lifelog_token', data.token);
       localStorage.setItem('lifelog_user', JSON.stringify(data.user));

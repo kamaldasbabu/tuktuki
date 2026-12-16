@@ -202,54 +202,6 @@ export default function SpendPage({
   const [deleteTarget, setDeleteTarget] = useState(null);
 
   // ==========================================================================
-  // SAFE API HELPERS
-  // ==========================================================================
-
-  const createTxnApi = async (payload) => {
-    if (api?.createTransaction) return api.createTransaction(payload);
-    const token = localStorage.getItem('lifelog_token');
-    const res = await fetch('/api/transactions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  };
-
-  const updateTxnApi = async (id, payload) => {
-    if (api?.updateTransaction) return api.updateTransaction(id, payload);
-    const token = localStorage.getItem('lifelog_token');
-    const res = await fetch(`/api/transactions/${id}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  };
-
-  const deleteTxnApi = async (id) => {
-    if (api?.deleteTransaction) return api.deleteTransaction(id);
-    const token = localStorage.getItem('lifelog_token');
-    const res = await fetch(`/api/transactions/${id}`, {
-      method: 'DELETE',
-      headers: token ? { Authorization: `Bearer ${token}` } : {}
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  };
-
-  // ==========================================================================
   // AGGREGATIONS & CHART DATA
   // ==========================================================================
 
@@ -388,7 +340,7 @@ export default function SpendPage({
 
     try {
       setSubmitting(true);
-      const created = await createTxnApi({
+      const created = await api.createTransaction({
         date: date || todayISO,
         type,
         amount: numericAmt,
@@ -445,7 +397,7 @@ export default function SpendPage({
 
     try {
       setSubmitting(true);
-      const updated = await updateTxnApi(editingTxn.id, {
+      const updated = await api.updateTransaction(editingTxn.id, {
         type: editType,
         amount: numericAmt,
         category: finalCat,
@@ -466,7 +418,7 @@ export default function SpendPage({
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     try {
-      await deleteTxnApi(deleteTarget.id);
+      await api.deleteTransaction(deleteTarget.id);
       setTransactions((prev) => prev.filter((t) => t.id !== deleteTarget.id));
       setDeleteTarget(null);
       toast('Transaction deleted.');

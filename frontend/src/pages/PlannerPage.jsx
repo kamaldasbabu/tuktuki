@@ -123,54 +123,6 @@ export default function PlannerPage({
   const [stepCommentInput, setStepCommentInput] = useState('');
 
   // ==========================================================================
-  // SAFE API HELPERS
-  // ==========================================================================
-
-  const createGoalApi = async (payload) => {
-    if (api?.createGoal) return api.createGoal(payload);
-    const token = localStorage.getItem('lifelog_token');
-    const res = await fetch('/api/goals', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  };
-
-  const updateGoalApi = async (id, payload) => {
-    if (api?.updateGoal) return api.updateGoal(id, payload);
-    const token = localStorage.getItem('lifelog_token');
-    const res = await fetch(`/api/goals/${id}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  };
-
-  const deleteGoalApi = async (id) => {
-    if (api?.deleteGoal) return api.deleteGoal(id);
-    const token = localStorage.getItem('lifelog_token');
-    const res = await fetch(`/api/goals/${id}`, {
-      method: 'DELETE',
-      headers: token ? { Authorization: `Bearer ${token}` } : {}
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    return data;
-  };
-
-  // ==========================================================================
   // KPI AGGREGATIONS & FILTERED GOALS
   // ==========================================================================
 
@@ -292,11 +244,11 @@ export default function PlannerPage({
     try {
       setSaving(true);
       if (editingGoal) {
-        const updated = await updateGoalApi(editingGoal.id, payload);
+        const updated = await api.updateGoal(editingGoal.id, payload);
         setGoals((prev) => prev.map((g) => (g.id === editingGoal.id ? updated : g)));
         toast('Year planner updated.');
       } else {
-        const created = await createGoalApi(payload);
+        const created = await api.createGoal(payload);
         setGoals((prev) => [created, ...prev]);
         toast(`Added "${created.title}" to Year Planner.`);
       }
@@ -324,7 +276,7 @@ export default function PlannerPage({
     );
 
     try {
-      const updated = await updateGoalApi(goal.id, { steps: nextSteps });
+      const updated = await api.updateGoal(goal.id, { steps: nextSteps });
       setGoals((prev) => prev.map((g) => (g.id === goal.id ? updated : g)));
       const toggled = nextSteps.find((s) => s.id === stepId);
       toast(
@@ -353,7 +305,7 @@ export default function PlannerPage({
     ];
 
     try {
-      const updated = await updateGoalApi(goal.id, { steps: nextSteps });
+      const updated = await api.updateGoal(goal.id, { steps: nextSteps });
       setGoals((prev) => prev.map((g) => (g.id === goal.id ? updated : g)));
       setNewStepDrafts((prev) => ({ ...prev, [goal.id]: { title: '', comment: '' } }));
       toast('Progressive step added.');
@@ -365,7 +317,7 @@ export default function PlannerPage({
   const handleDeleteInlineStep = async (goal, stepId) => {
     const nextSteps = (goal.steps || []).filter((s) => s.id !== stepId);
     try {
-      const updated = await updateGoalApi(goal.id, { steps: nextSteps });
+      const updated = await api.updateGoal(goal.id, { steps: nextSteps });
       setGoals((prev) => prev.map((g) => (g.id === goal.id ? updated : g)));
       toast('Step removed.');
     } catch (err) {
@@ -381,7 +333,7 @@ export default function PlannerPage({
         : s
     );
     try {
-      const updated = await updateGoalApi(goal.id, { steps: nextSteps });
+      const updated = await api.updateGoal(goal.id, { steps: nextSteps });
       setGoals((prev) => prev.map((g) => (g.id === goal.id ? updated : g)));
       setEditingStepComment(null);
       toast('Step comment saved.');
@@ -393,7 +345,7 @@ export default function PlannerPage({
   const handleManualSliderChange = async (goal, nextVal) => {
     const val = Number(nextVal);
     try {
-      const updated = await updateGoalApi(goal.id, { progress: val });
+      const updated = await api.updateGoal(goal.id, { progress: val });
       setGoals((prev) => prev.map((g) => (g.id === goal.id ? updated : g)));
     } catch (err) {
       toast(`Failed to update progress: ${err.message}`);
@@ -414,7 +366,7 @@ export default function PlannerPage({
     ];
 
     try {
-      const updated = await updateGoalApi(goal.id, { comments: nextComments });
+      const updated = await api.updateGoal(goal.id, { comments: nextComments });
       setGoals((prev) => prev.map((g) => (g.id === goal.id ? updated : g)));
       setNewGoalCommentDrafts((prev) => ({ ...prev, [goal.id]: '' }));
       setExpandedComments((prev) => ({ ...prev, [goal.id]: true }));
@@ -427,7 +379,7 @@ export default function PlannerPage({
   const handleDeleteGoalComment = async (goal, commentId) => {
     const nextComments = (goal.comments || []).filter((c) => c.id !== commentId);
     try {
-      const updated = await updateGoalApi(goal.id, { comments: nextComments });
+      const updated = await api.updateGoal(goal.id, { comments: nextComments });
       setGoals((prev) => prev.map((g) => (g.id === goal.id ? updated : g)));
       toast('Comment removed.');
     } catch (err) {
@@ -438,7 +390,7 @@ export default function PlannerPage({
   const confirmDeletePlanner = async () => {
     if (!deleteTarget) return;
     try {
-      await deleteGoalApi(deleteTarget.id);
+      await api.deleteGoal(deleteTarget.id);
       setGoals((prev) => prev.filter((g) => g.id !== deleteTarget.id));
       setDeleteTarget(null);
       toast('Planner goal deleted.');

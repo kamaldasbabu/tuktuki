@@ -27,7 +27,7 @@ import {
   Palette,
   X
 } from 'lucide-react';
-import { api } from './api.js';
+import { api, clearApiCache } from './api.js';
 
 // Pages
 import TodayPage from './pages/TodayPage.jsx';
@@ -197,13 +197,8 @@ function AppShell() {
     let cancelled = false;
     setAuthChecking(true);
 
-    fetch('/api/auth/me', {
-      headers: { Authorization: `Bearer ${token}` }
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error('Invalid session');
-        return res.json();
-      })
+    api
+      .getMe()
       .then((data) => {
         if (cancelled) return;
         if (data?.user) {
@@ -227,47 +222,60 @@ function AppShell() {
     };
   }, [token]);
 
-  // Load all modules' data once authenticated
-  const loadAllData = useCallback(async () => {
-    if (!token) return;
-    try {
-      const fetchJson = async (url) => {
-        const r = await fetch(url, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        return r.ok ? r.json() : [];
-      };
+  // Listen for global 401 session expiration from Axios interceptor
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setToken('');
+      setUser(null);
+      setTasks([]);
+      setDiary([]);
+      setTransactions([]);
+      setEvents([]);
+      setGoals([]);
+      navigate('/login', { replace: true });
+    };
+    window.addEventListener('lifelog:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('lifelog:unauthorized', onUnauthorized);
+  }, [navigate]);
 
-      const [tData, dData, txnData, evData, gData, settingsData] = await Promise.all([
-        api?.getTasks ? api.getTasks() : fetchJson('/api/tasks'),
-        api?.getDiary ? api.getDiary() : fetchJson('/api/diary'),
-        api?.getTransactions ? api.getTransactions() : fetchJson('/api/transactions'),
-        api?.getEvents ? api.getEvents() : fetchJson('/api/events'),
-        api?.getGoals ? api.getGoals() : fetchJson('/api/goals'),
-        api?.getSettings ? api.getSettings() : fetchJson('/api/settings')
-      ]);
+  // Load all modules' data in parallel using Axios (with deduplication & cache)
+  const loadAllData = useCallback(
+    async (force = false) => {
+      if (!token) return;
+      try {
+        const opts = force ? { force: true } : undefined;
+        const [tData, dData, txnData, evData, gData, settingsData] = await Promise.all([
+          api.getTasks(opts),
+          api.getDiary(opts),
+          api.getTransactions(opts),
+          api.getEvents(opts),
+          api.getGoals(opts),
+          api.getSettings(opts)
+        ]);
 
-      setTasks(Array.isArray(tData) ? tData : []);
-      setDiary(Array.isArray(dData) ? dData : []);
-      setTransactions(Array.isArray(txnData) ? txnData : []);
-      setEvents(Array.isArray(evData) ? evData : []);
-      setGoals(Array.isArray(gData) ? gData : []);
-      if (settingsData?.monthly_budget !== undefined) {
-        setMonthlyBudget(Number(settingsData.monthly_budget) || 45000);
+        setTasks(Array.isArray(tData) ? tData : []);
+        setDiary(Array.isArray(dData) ? dData : []);
+        setTransactions(Array.isArray(txnData) ? txnData : []);
+        setEvents(Array.isArray(evData) ? evData : []);
+        setGoals(Array.isArray(gData) ? gData : []);
+        if (settingsData?.monthly_budget !== undefined) {
+          setMonthlyBudget(Number(settingsData.monthly_budget) || 45000);
+        }
+        if (settingsData?.gradient_theme && typeof settingsData.gradient_theme === 'object') {
+          setGradientConfig((prev) => ({ ...prev, ...settingsData.gradient_theme }));
+        }
+        if (settingsData?.font_family) {
+          setFontFamily(String(settingsData.font_family));
+        }
+        if (settingsData?.font_size) {
+          setFontSize(String(settingsData.font_size));
+        }
+      } catch (err) {
+        console.error('Failed to load workspace data:', err);
       }
-      if (settingsData?.gradient_theme && typeof settingsData.gradient_theme === 'object') {
-        setGradientConfig((prev) => ({ ...prev, ...settingsData.gradient_theme }));
-      }
-      if (settingsData?.font_family) {
-        setFontFamily(String(settingsData.font_family));
-      }
-      if (settingsData?.font_size) {
-        setFontSize(String(settingsData.font_size));
-      }
-    } catch (err) {
-      console.error('Failed to load workspace data:', err);
-    }
-  }, [token]);
+    },
+    [token]
+  );
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -277,6 +285,7 @@ function AppShell() {
 
   // Auth Callbacks
   const handleAuthSuccess = (data) => {
+    clearApiCache();
     setToken(data.token);
     setUser(data.user);
     setAuthChecking(false);
@@ -286,6 +295,7 @@ function AppShell() {
   const handleLogout = () => {
     localStorage.removeItem('lifelog_token');
     localStorage.removeItem('lifelog_user');
+    clearApiCache();
     setToken('');
     setUser(null);
     setTasks([]);
@@ -530,7 +540,7 @@ function AppShell() {
                     <TasksPage
                       tasks={tasks}
                       setTasks={setTasks}
-                      onRefresh={loadAllData}
+                      onRefresh={() => loadAllData(true)}
                       gradientCSS={gradientCSS}
                       notify={notify}
                       showToast={notify}

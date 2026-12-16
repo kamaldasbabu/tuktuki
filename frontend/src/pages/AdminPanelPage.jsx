@@ -14,6 +14,7 @@ import {
   Clock,
   AlertCircle
 } from 'lucide-react';
+import { api } from '../api.js';
 
 // ============================================================================
 // HELPERS
@@ -63,20 +64,11 @@ export default function AdminPanelPage({
   const [updatingId, setUpdatingId] = useState(null);
 
   // Fetch all registered users from the admin API
-  const fetchUsers = async () => {
+  const fetchUsers = async (force = false) => {
     setError('');
     try {
       setLoading(true);
-      const token = localStorage.getItem('lifelog_token');
-      const res = await fetch('/api/auth/admin/users', {
-        headers: {
-          Authorization: `Bearer ${token}`
-        }
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || `Failed to load users (HTTP ${res.status})`);
-      }
+      const data = await api.getAdminUsers({ force });
       setUsers(Array.isArray(data) ? data : []);
     } catch (err) {
       setError(err.message);
@@ -93,19 +85,7 @@ export default function AdminPanelPage({
   const handleUpdateUser = async (userId, updates) => {
     try {
       setUpdatingId(userId);
-      const token = localStorage.getItem('lifelog_token');
-      const res = await fetch(`/api/auth/admin/users/${userId}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify(updates)
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to update user.');
-      }
+      const data = await api.updateAdminUser(userId, updates);
       setUsers((prev) => prev.map((u) => (u.id === userId ? data : u)));
       toast(`Updated ${data.fullName || data.email}.`);
     } catch (err) {
@@ -160,7 +140,7 @@ export default function AdminPanelPage({
         </div>
 
         <button
-          onClick={fetchUsers}
+          onClick={() => fetchUsers(true)}
           disabled={loading}
           className="self-start sm:self-center inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/20 hover:bg-white/30 backdrop-blur-xs text-white text-xs font-semibold transition-colors disabled:opacity-50"
         >

@@ -12,7 +12,7 @@ export default defineConfig(({ mode }) => {
 
       proxy: {
         '/api': {
-          target: "https://api-9fh6.onrender.com",
+          target: env.VITE_API_BASE_URL || "https://api-9fh6.onrender.com",
           changeOrigin: true,
           secure: false
         }
