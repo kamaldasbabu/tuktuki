@@ -1,10 +1,3 @@
-// ============================================================================
-// LifeLog Prisma Schema
-// ============================================================================
-// Maps cleanly to your existing PostgreSQL tables using @map and @@map
-// so zero existing data is lost during our module-by-module upgrade.
-// ============================================================================
-
 generator client {
 provider = "prisma-client-js"
 }
@@ -15,34 +8,38 @@ url      = env("DATABASE_URL")
 }
 
 // ============================================================================
-// MODULE 1: USERS (Migrated First!)
+// USER, RBAC ROLES & SUBSCRIPTION MODEL
 // ============================================================================
 
 model User {
-id              Int       @id @default(autoincrement())
-firstName       String    @map("first_name") @db.VarChar(80)
-lastName        String    @map("last_name") @db.VarChar(80)
-dob             DateTime  @db.Date
-anniversaryDate DateTime? @map("anniversary_date") @db.Date
-email           String    @unique @db.VarChar(160)
-passwordHash    String    @map("password_hash")
-phone           String    @default("") @db.VarChar(25)
-gender          String    @default("Prefer not to say") @db.VarChar(30)
-city            String    @default("") @db.VarChar(100)
-occupation      String    @default("") @db.VarChar(120)
-bio             String    @default("")
-role            String    @default("user") @db.VarChar(20)
-status          String    @default("active") @db.VarChar(20)
-lastLoginAt     DateTime? @map("last_login_at") @db.Timestamptz(6)
-createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+id                    Int       @id @default(autoincrement())
+firstName             String    @map("first_name") @db.VarChar(80)
+lastName              String    @map("last_name") @db.VarChar(80)
+dob                   DateTime  @db.Date
+anniversaryDate       DateTime? @map("anniversary_date") @db.Date
+email                 String    @unique @db.VarChar(160)
+passwordHash          String    @map("password_hash")
+phone                 String    @default("") @db.VarChar(25)
+gender                String    @default("Prefer not to say") @db.VarChar(30)
+city                  String    @default("") @db.VarChar(100)
+occupation            String    @default("") @db.VarChar(120)
+bio                   String    @default("")
+role                  String    @default("user") @db.VarChar(20)
+status                String    @default("active") @db.VarChar(20)
+subscriptionPlan      String    @default("free") @map("subscription_plan") @db.VarChar(30)
+subscriptionStatus    String    @default("active") @map("subscription_status") @db.VarChar(20)
+subscriptionExpiresAt DateTime? @map("subscription_expires_at") @db.Timestamptz(6)
+customServices        Json      @default("{}") @map("custom_services")
+lastLoginAt           DateTime? @map("last_login_at") @db.Timestamptz(6)
+createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+updatedAt             DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-tasks        Task[]
-diaryEntries DiaryEntry[]
-transactions Transaction[]
-events       Event[]
-yearGoals    YearGoal[]
-settings     UserSetting[]
+tasks            Task[]
+diaryEntries     DiaryEntry[]
+transactions     Transaction[]
+events           Event[]
+yearGoals        YearGoal[]
+settings         UserSetting[]
 sentMessages     ChatMessage[] @relation("SentMessages")
 receivedMessages ChatMessage[] @relation("ReceivedMessages")
 
@@ -50,7 +47,7 @@ receivedMessages ChatMessage[] @relation("ReceivedMessages")
 }
 
 // ============================================================================
-// MODULE 2: TASKS
+// TASKS MODULE
 // ============================================================================
 
 model Task {
@@ -77,7 +74,7 @@ transaction Transaction?
 }
 
 // ============================================================================
-// MODULE 3: DIARY ENTRIES
+// DAILY DIARY MODULE
 // ============================================================================
 
 model DiaryEntry {
@@ -104,7 +101,7 @@ user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // ============================================================================
-// MODULE 4: TRANSACTIONS (SPEND ANALYZER)
+// SPEND ANALYZER MODULE
 // ============================================================================
 
 model Transaction {
@@ -127,7 +124,7 @@ task Task? @relation(fields: [taskId], references: [id], onDelete: Cascade)
 }
 
 // ============================================================================
-// MODULE 5: EVENTS (EVENT STORE)
+// EVENT STORE MODULE
 // ============================================================================
 
 model Event {
@@ -155,7 +152,7 @@ user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // ============================================================================
-// MODULE 6: YEAR GOALS (YEAR PLANNER)
+// YEAR PLANNER MODULE
 // ============================================================================
 
 model YearGoal {
@@ -171,8 +168,8 @@ progress    Int       @default(0)
 status      String    @default("Not Started") @db.VarChar(30)
 steps       Json      @default("[]")
 comments    Json      @default("[]")
-createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
 user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -181,7 +178,7 @@ user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // ============================================================================
-// MODULE 7: USER SETTINGS
+// USER SETTINGS & PREFERENCES
 // ============================================================================
 
 model UserSetting {
@@ -195,6 +192,10 @@ user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 @@id([userId, key])
 @@map("user_settings")
 }
+
+// ============================================================================
+// REAL-TIME CHAT MESSAGES
+// ============================================================================
 
 model ChatMessage {
 id         Int       @id @default(autoincrement())
@@ -210,4 +211,21 @@ receiver User @relation("ReceivedMessages", fields: [receiverId], references: [i
 @@index([senderId, receiverId, createdAt], map: "idx_chat_pair_created")
 @@index([receiverId, readAt], map: "idx_chat_unread")
 @@map("chat_messages")
+}
+
+// ============================================================================
+// SUBSCRIPTION PLANS & ENTITLEMENTS
+// ============================================================================
+
+model SubscriptionPlan {
+id           String   @id @db.VarChar(30)
+name         String   @db.VarChar(80)
+priceMonthly Decimal  @default(0) @map("price_monthly") @db.Decimal(10, 2)
+description  String   @default("")
+services     Json     @default("{}")
+limits       Json     @default("{}")
+isActive     Boolean  @default(true) @map("is_active")
+updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+@@map("subscription_plans")
 }

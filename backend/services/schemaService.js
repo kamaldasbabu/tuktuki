@@ -19,15 +19,79 @@ export async function ensureSchemas() {
         city VARCHAR(100) DEFAULT '',
         occupation VARCHAR(120) DEFAULT '',
         bio TEXT NOT NULL DEFAULT '',
-        role VARCHAR(20) NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
-        status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'pending')),
+        role VARCHAR(20) NOT NULL DEFAULT 'user',
+        status VARCHAR(20) NOT NULL DEFAULT 'active',
+        subscription_plan VARCHAR(30) NOT NULL DEFAULT 'free',
+        subscription_status VARCHAR(20) NOT NULL DEFAULT 'active',
+        subscription_expires_at TIMESTAMPTZ DEFAULT NULL,
+        custom_services JSONB NOT NULL DEFAULT '{}'::jsonb,
         last_login_at TIMESTAMPTZ DEFAULT NULL,
         created_at TIMESTAMPTZ DEFAULT NOW(),
         updated_at TIMESTAMPTZ DEFAULT NOW()
       );
       ALTER TABLE users ADD COLUMN IF NOT EXISTS anniversary_date DATE DEFAULT NULL;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT '';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS subscription_plan VARCHAR(30) NOT NULL DEFAULT 'free';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS subscription_status VARCHAR(20) NOT NULL DEFAULT 'active';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS subscription_expires_at TIMESTAMPTZ DEFAULT NULL;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_services JSONB NOT NULL DEFAULT '{}'::jsonb;
+      ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (
+        role IN ('user', 'admin', 'super_admin', 'god')
+      );
       CREATE INDEX IF NOT EXISTS idx_users_email ON users (LOWER(email));
+
+      -- Subscription Plans & Global Service Flags
+      CREATE TABLE IF NOT EXISTS subscription_plans (
+        id VARCHAR(30) PRIMARY KEY,
+        name VARCHAR(80) NOT NULL,
+        price_monthly NUMERIC(10, 2) NOT NULL DEFAULT 0,
+        description TEXT NOT NULL DEFAULT '',
+        services JSONB NOT NULL DEFAULT '{}'::jsonb,
+        limits JSONB NOT NULL DEFAULT '{}'::jsonb,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      INSERT INTO subscription_plans (id, name, price_monthly, description, services, limits) VALUES
+        (
+          'free',
+          'Free Starter',
+          0,
+          'Essential daily diary, tasks, spend tracker, and real-time chat.',
+          '{"tasks":true,"diary":true,"spend":true,"events":true,"planner":true,"chat":true,"video_call":false}'::jsonb,
+          '{"maxGoals":5,"maxVideoMinutes":0,"allowScreenShare":false}'::jsonb
+        ),
+        (
+          'pro',
+          'Pro Personal OS',
+          299,
+          'Unlocks 1-to-1 HD Video & Audio Calls, Screen Sharing, and unlimited planner goals.',
+          '{"tasks":true,"diary":true,"spend":true,"events":true,"planner":true,"chat":true,"video_call":true}'::jsonb,
+          '{"maxGoals":50,"maxVideoMinutes":60,"allowScreenShare":true}'::jsonb
+        ),
+        (
+          'enterprise',
+          'Enterprise / Unlimited',
+          999,
+          'Unlimited video calling, priority support, and full workspace customization.',
+          '{"tasks":true,"diary":true,"spend":true,"events":true,"planner":true,"chat":true,"video_call":true}'::jsonb,
+          '{"maxGoals":999,"maxVideoMinutes":0,"allowScreenShare":true}'::jsonb
+        )
+      ON CONFLICT (id) DO NOTHING;
+
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key VARCHAR(60) PRIMARY KEY,
+        value JSONB NOT NULL,
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      INSERT INTO app_settings (key, value) VALUES
+        (
+          'global_services',
+          '{"tasks":true,"diary":true,"spend":true,"events":true,"planner":true,"chat":true,"video_call":true,"maintenance_mode":false}'::jsonb
+        )
+      ON CONFLICT (key) DO NOTHING;
 
       ALTER TABLE tasks ADD COLUMN IF NOT EXISTS priority VARCHAR(20) NOT NULL DEFAULT 'Medium';
       ALTER TABLE tasks ADD COLUMN IF NOT EXISTS recurrence VARCHAR(30) NOT NULL DEFAULT 'None';
@@ -107,7 +171,7 @@ export async function ensureSchemas() {
       CREATE INDEX IF NOT EXISTS idx_chat_pair_created ON chat_messages(sender_id, receiver_id, created_at);
       CREATE INDEX IF NOT EXISTS idx_chat_unread ON chat_messages(receiver_id, read_at);
     `);
-    console.log('Database schemas verified (users, per-user modules, user_settings & chat_messages).');
+    console.log('Database schemas verified (RBAC roles, subscriptions, per-user modules & chat).');
   } catch (err) {
     console.error('Schema verification warning:', err.message);
   }

@@ -1,4 +1,5 @@
-import { verifyToken } from './authService.js';
+import { verifyToken, getUserById } from './authService.js';
+import { resolveUserEntitlements } from './rbacService.js';
 
 // Tracks active socket IDs per userId exclusively for the /video namespace
 const videoSocketsByUser = new Map();
@@ -10,14 +11,13 @@ const getAvailableVideoUserIds = () =>
 
 /**
  * Initializes an isolated Socket.IO namespace (`/video`) for 1-to-1 WebRTC signaling.
- * Completely decoupled from Chat (`/`) so future role-based access, subscription tiers,
- * and service toggles can be enforced independently.
+ * Enforces subscription & custom service entitlements on every WebSocket handshake.
  */
 export function initVideoSocketNamespace(io) {
   const videoNamespace = io.of('/video');
 
-  // 1. Authentication & Future Role/Subscription Gate Middleware
-  videoNamespace.use((socket, next) => {
+  // 1. Authentication + RBAC / Subscription Entitlements Gate Middleware
+  videoNamespace.use(async (socket, next) => {
     try {
       const authToken =
         socket.handshake.auth?.token ||
@@ -32,12 +32,25 @@ export function initVideoSocketNamespace(io) {
         return next(new Error('Invalid or expired session token'));
       }
 
-      // Attach user identity & role (extensible later for subscription plan checks)
+      const freshUser = await getUserById(decoded.id);
+      if (!freshUser || freshUser.status !== 'active') {
+        return next(new Error('Account inactive or unavailable'));
+      }
+
+      const entitlements = await resolveUserEntitlements(freshUser);
+      if (!entitlements.services?.video_call) {
+        return next(
+          new Error(
+            `Video Call requires Pro/Enterprise subscription or custom service access (Current plan: ${entitlements.planName})`
+          )
+        );
+      }
+
       socket.user = {
-        id: Number(decoded.id),
-        email: decoded.email,
-        role: decoded.role || 'user',
-        plan: decoded.plan || 'free'
+        id: Number(freshUser.id),
+        email: freshUser.email,
+        role: freshUser.role,
+        plan: entitlements.planId
       };
 
       return next();

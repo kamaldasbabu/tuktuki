@@ -1,25 +1,26 @@
 import crypto from 'crypto';
 import { prisma } from '../prisma.js';
+import {
+  VALID_ROLES,
+  canManageTargetRole,
+  resolveUserEntitlements,
+  getAllSubscriptionPlans,
+  getGlobalServiceFlags
+} from './rbacService.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'lifelog_dev_secret_change_in_production';
 const TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
 
 // ============================================================================
-// CRYPTO HELPERS (Zero External Dependencies — Native Node.js crypto)
+// CRYPTO HELPERS
 // ============================================================================
 
-/**
- * Hashes a plain-text password using scrypt with a random 16-byte salt.
- */
 export function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, 64).toString('hex');
   return `${salt}:${derived}`;
 }
 
-/**
- * Verifies a plain-text password against a stored salt:hash string.
- */
 export function verifyPassword(password, storedHash) {
   if (!storedHash || !storedHash.includes(':')) return false;
   const [salt, originalHex] = storedHash.split(':');
@@ -29,9 +30,6 @@ export function verifyPassword(password, storedHash) {
   return crypto.timingSafeEqual(derivedBuf, originalBuf);
 }
 
-/**
- * Signs a standard HS256 JWT token.
- */
 export function signToken(payload) {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
   const now = Math.floor(Date.now() / 1000);
@@ -45,9 +43,6 @@ export function signToken(payload) {
   return `${header}.${body}.${signature}`;
 }
 
-/**
- * Verifies an HS256 JWT token and returns its decoded payload, or null if invalid/expired.
- */
 export function verifyToken(token) {
   try {
     const parts = String(token || '').split('.');
@@ -75,7 +70,7 @@ export function verifyToken(token) {
 }
 
 // ============================================================================
-// ROW MAPPER (Formats Prisma camelCase fields & never exposes passwordHash)
+// ROW MAPPER
 // ============================================================================
 
 const mapUserRow = (u) => ({
@@ -83,7 +78,6 @@ const mapUserRow = (u) => ({
   firstName: u.firstName,
   lastName: u.lastName,
   fullName: `${u.firstName} ${u.lastName}`.trim(),
-  // Prisma returns @db.Date as a UTC midnight Date object, so toISOString().slice(0,10) is exact
   dob: u.dob instanceof Date ? u.dob.toISOString().slice(0, 10) : String(u.dob || '').slice(0, 10),
   anniversaryDate:
     u.anniversaryDate instanceof Date
@@ -99,17 +93,19 @@ const mapUserRow = (u) => ({
   bio: u.bio || '',
   role: u.role || 'user',
   status: u.status || 'active',
+  subscriptionPlan: u.subscriptionPlan || 'free',
+  subscriptionStatus: u.subscriptionStatus || 'active',
+  subscriptionExpiresAt: u.subscriptionExpiresAt ? u.subscriptionExpiresAt.toISOString() : null,
+  customServices:
+    u.customServices && typeof u.customServices === 'object' ? u.customServices : {},
   lastLoginAt: u.lastLoginAt,
   createdAt: u.createdAt
 });
 
-/**
- * Converts a YYYY-MM-DD string into a UTC midnight Date for Prisma @db.Date columns.
- */
 const toPrismaDate = (isoDate) => new Date(`${String(isoDate).slice(0, 10)}T00:00:00.000Z`);
 
 // ============================================================================
-// AUTH SERVICE OPERATIONS (PRISMA ORM)
+// AUTH SERVICE OPERATIONS
 // ============================================================================
 
 export async function registerUser({
@@ -126,7 +122,6 @@ export async function registerUser({
 }) {
   const normalizedEmail = String(email).trim().toLowerCase();
 
-  // Case-insensitive email lookup using Prisma
   const existing = await prisma.user.findFirst({
     where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
     select: { id: true }
@@ -138,8 +133,16 @@ export async function registerUser({
     throw err;
   }
 
+  // Bootstrap rule: If this is the very first user in the database, make them 'god' automatically!
+  const totalUsers = await prisma.user.count();
+  const safeRole =
+    totalUsers === 0
+      ? 'god'
+      : VALID_ROLES.includes(role) && role !== 'god'
+      ? role
+      : 'user';
+
   const passwordHash = hashPassword(password);
-  const safeRole = role === 'admin' ? 'admin' : 'user';
 
   const created = await prisma.user.create({
     data: {
@@ -154,11 +157,14 @@ export async function registerUser({
       occupation: String(occupation || '').trim(),
       role: safeRole,
       status: 'active',
+      subscriptionPlan: safeRole === 'god' || safeRole === 'super_admin' ? 'enterprise' : 'free',
+      subscriptionStatus: 'active',
       lastLoginAt: new Date()
     }
   });
 
   const user = mapUserRow(created);
+  user.entitlements = await resolveUserEntitlements(created);
   const token = signToken({ id: user.id, email: user.email, role: user.role });
   return { user, token };
 }
@@ -195,6 +201,7 @@ export async function loginUser({ email, password }) {
   });
 
   const user = mapUserRow(updated);
+  user.entitlements = await resolveUserEntitlements(updated);
   const token = signToken({ id: user.id, email: user.email, role: user.role });
   return { user, token };
 }
@@ -203,33 +210,132 @@ export async function getUserById(id) {
   const row = await prisma.user.findUnique({
     where: { id: Number(id) }
   });
-  return row ? mapUserRow(row) : null;
+  if (!row) return null;
+  const user = mapUserRow(row);
+  user.entitlements = await resolveUserEntitlements(row);
+  return user;
 }
 
 export async function getAllUsersForAdmin() {
   const rows = await prisma.user.findMany({
-    orderBy: { createdAt: 'desc' }
+    orderBy: [{ createdAt: 'desc' }]
   });
   return rows.map(mapUserRow);
 }
 
-export async function updateUserByAdmin(id, { role, status }) {
-  try {
-    const updated = await prisma.user.update({
-      where: { id: Number(id) },
-      data: {
-        ...(role !== undefined && { role }),
-        ...(status !== undefined && { status })
-      }
-    });
-    return mapUserRow(updated);
-  } catch (err) {
-    // P2025 is Prisma's standard "Record to update not found" error code
-    if (err.code === 'P2025') {
-      const notFound = new Error('User not found.');
-      notFound.statusCode = 404;
-      throw notFound;
-    }
+/**
+ * Updates user role, status, subscription plan, or custom service overrides
+ * with strict hierarchical role authorization (`admin` < `super_admin` < `god`).
+ */
+export async function updateUserGovernance(actorUser, targetId, payload) {
+  const tid = Number(targetId);
+  const target = await prisma.user.findUnique({ where: { id: tid } });
+
+  if (!target) {
+    const err = new Error('User not found.');
+    err.statusCode = 404;
     throw err;
   }
+
+  if (!canManageTargetRole(actorUser.role, target.role, payload.role)) {
+    const err = new Error(
+      `Your role (${actorUser.role}) does not have authority to modify this user or assign role "${payload.role}".`
+    );
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const {
+    role,
+    status,
+    subscriptionPlan,
+    subscriptionStatus,
+    subscriptionExpiresAt,
+    customServices
+  } = payload;
+
+  const updated = await prisma.user.update({
+    where: { id: tid },
+    data: {
+      ...(role !== undefined && VALID_ROLES.includes(role) && { role }),
+      ...(status !== undefined && { status }),
+      ...(subscriptionPlan !== undefined && { subscriptionPlan }),
+      ...(subscriptionStatus !== undefined && { subscriptionStatus }),
+      ...(subscriptionExpiresAt !== undefined && {
+        subscriptionExpiresAt: subscriptionExpiresAt ? new Date(subscriptionExpiresAt) : null
+      }),
+      ...(customServices !== undefined && { customServices })
+    }
+  });
+
+  return mapUserRow(updated);
+}
+
+/**
+ * Self-service subscription upgrade/downgrade for the logged-in user.
+ */
+export async function changeOwnSubscription(userId, planId) {
+  const plan = await prisma.subscriptionPlan.findUnique({ where: { id: String(planId) } });
+  if (!plan || !plan.isActive) {
+    const err = new Error('Selected subscription plan is unavailable.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const expiresAt =
+    plan.id === 'free' ? null : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30-day cycle
+
+  const updated = await prisma.user.update({
+    where: { id: Number(userId) },
+    data: {
+      subscriptionPlan: plan.id,
+      subscriptionStatus: 'active',
+      subscriptionExpiresAt: expiresAt
+    }
+  });
+
+  const user = mapUserRow(updated);
+  user.entitlements = await resolveUserEntitlements(updated);
+  return user;
+}
+
+/**
+ * System-wide telemetry for Super Admin & God dashboards.
+ */
+export async function getSystemGovernanceOverview() {
+  const [
+    usersCount,
+    tasksCount,
+    diaryCount,
+    txnCount,
+    eventsCount,
+    goalsCount,
+    messagesCount,
+    plans,
+    globalServices
+  ] = await Promise.all([
+    prisma.user.count(),
+    prisma.task.count(),
+    prisma.diaryEntry.count(),
+    prisma.transaction.count(),
+    prisma.event.count(),
+    prisma.yearGoal.count(),
+    prisma.chatMessage.count(),
+    getAllSubscriptionPlans(),
+    getGlobalServiceFlags()
+  ]);
+
+  return {
+    counts: {
+      users: usersCount,
+      tasks: tasksCount,
+      diaryEntries: diaryCount,
+      transactions: txnCount,
+      events: eventsCount,
+      yearGoals: goalsCount,
+      chatMessages: messagesCount
+    },
+    plans,
+    globalServices
+  };
 }

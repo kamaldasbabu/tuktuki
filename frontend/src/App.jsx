@@ -18,6 +18,7 @@ import {
   Target,
   MessageCircle,
   Video,
+  Crown,
   ShieldCheck,
   Settings,
   LogOut,
@@ -42,6 +43,7 @@ import EventsPage from './pages/EventsPage.jsx';
 import PlannerPage from './pages/PlannerPage.jsx';
 import ChatPage from './pages/ChatPage.jsx';
 import VideoCallPage from './pages/VideoCallPage.jsx';
+import SubscriptionPage from './pages/SubscriptionPage.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import RegisterPage from './pages/RegisterPage.jsx';
 import AdminPanelPage from './pages/AdminPanelPage.jsx';
@@ -94,8 +96,27 @@ function ProtectedRoute({ isAuthenticated, authChecking, children }) {
 }
 
 function AdminRoute({ user, children }) {
-  if (!user || user.role !== 'admin') {
+  const elevatedRoles = ['admin', 'super_admin', 'god'];
+  if (!user || !elevatedRoles.includes(user.role)) {
     return <Navigate to="/" replace />;
+  }
+  return children;
+}
+
+function ServiceRoute({ user, serviceKey, label, children }) {
+  const enabled = user?.entitlements?.services?.[serviceKey] !== false;
+  if (!enabled) {
+    return (
+      <div className="max-w-lg mx-auto my-12 rounded-3xl bg-white dark:bg-stone-900 border border-rose-200 dark:border-rose-900/60 p-8 text-center shadow-sm space-y-3">
+        <div className="w-12 h-12 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
+          <ShieldCheck className="w-6 h-6" />
+        </div>
+        <h2 className="text-xl font-bold">{label || 'Service'} Unavailable</h2>
+        <p className="text-sm text-stone-500 dark:text-stone-400">
+          This service is currently disabled by the system administrator or not included in your active subscription plan.
+        </p>
+      </div>
+    );
   }
   return children;
 }
@@ -358,25 +379,39 @@ function AppShell() {
     setGoals([]);
     setUnreadChatCount(0);
     setOnlineUserIds([]);
-    notify('You have been logged out.');
+    notify('Signed out successfully.');
     navigate('/login', { replace: true });
   };
 
-  // Navigation items (Video Call added as a separate, modular service page)
+  // Navigation items (Role-based Governance & Subscription Plans integrated)
   const navItems = useMemo(() => {
+    const elevatedRoles = ['admin', 'super_admin', 'god'];
+    const roleLabelMap = {
+      god: 'God Console',
+      super_admin: 'Super Admin',
+      admin: 'Admin Panel'
+    };
+    const services = user?.entitlements?.services || {};
+
     const items = [
       { to: '/', label: 'Today', icon: LayoutDashboard, end: true },
-      { to: '/tasks', label: 'Tasks', icon: ListTodo },
-      { to: '/diary', label: 'Daily Diary', icon: BookOpen },
-      { to: '/spend', label: 'Spend Analyzer', icon: Wallet },
-      { to: '/events', label: 'Event Store', icon: CalendarIcon },
-      { to: '/planner', label: 'Year Planner', icon: Target },
-      { to: '/chat', label: 'Chat', icon: MessageCircle, badge: unreadChatCount },
-      { to: '/video', label: 'Video Call', icon: Video },
+      { to: '/tasks', label: 'Tasks', icon: ListTodo, serviceKey: 'tasks' },
+      { to: '/diary', label: 'Daily Diary', icon: BookOpen, serviceKey: 'diary' },
+      { to: '/spend', label: 'Spend Analyzer', icon: Wallet, serviceKey: 'spend' },
+      { to: '/events', label: 'Event Store', icon: CalendarIcon, serviceKey: 'events' },
+      { to: '/planner', label: 'Year Planner', icon: Target, serviceKey: 'planner' },
+      { to: '/chat', label: 'Chat', icon: MessageCircle, badge: unreadChatCount, serviceKey: 'chat' },
+      { to: '/video', label: 'Video Call', icon: Video, serviceKey: 'video_call' },
+      { to: '/subscription', label: 'Subscription', icon: Crown },
       { to: '/settings', label: 'Settings', icon: Settings }
-    ];
-    if (user?.role === 'admin') {
-      items.push({ to: '/admin', label: 'Admin Panel', icon: ShieldCheck });
+    ].filter((item) => !item.serviceKey || services[item.serviceKey] !== false);
+
+    if (user && elevatedRoles.includes(user.role)) {
+      items.push({
+        to: '/admin',
+        label: roleLabelMap[user.role] || 'Admin Panel',
+        icon: ShieldCheck
+      });
     }
     return items;
   }, [user, unreadChatCount]);
@@ -386,6 +421,7 @@ function AppShell() {
       ?.label || 'LifeLog';
 
   const isAuthPage = location.pathname === '/login' || location.pathname === '/register';
+  const isMaintenanceBlocked = Boolean(user?.entitlements?.maintenanceMode);
 
   // Render public Auth routes without the sidebar/header shell
   if (isAuthPage) {
@@ -430,6 +466,29 @@ function AppShell() {
   return (
     <div className={darkMode ? 'dark' : ''} style={{ fontFamily: activeFontStack }}>
       <ProtectedRoute isAuthenticated={isAuthenticated} authChecking={authChecking}>
+        {isMaintenanceBlocked ? (
+          <div className="min-h-screen flex items-center justify-center p-6 bg-stone-50 dark:bg-stone-950 text-stone-900 dark:text-stone-100">
+            <div className="max-w-md w-full rounded-3xl bg-white dark:bg-stone-900 border border-rose-200 dark:border-rose-900/60 p-8 text-center shadow-xl space-y-4">
+              <div
+                style={{ background: gradientCSS }}
+                className="w-14 h-14 rounded-2xl flex items-center justify-center text-white mx-auto shadow-md"
+              >
+                <ShieldCheck className="w-7 h-7" />
+              </div>
+              <h2 className="text-2xl font-bold tracking-tight">System Under Maintenance</h2>
+              <p className="text-sm text-stone-500 dark:text-stone-400">
+                LifeLog is temporarily paused for maintenance by the system administrator. Only Super Admin and God accounts can access the workspace right now.
+              </p>
+              <button
+                onClick={handleLogout}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold transition-colors"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          </div>
+        ) : (
         <div className="min-h-screen bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100 flex flex-col md:flex-row transition-colors duration-200">
           {/* ================= DESKTOP SIDEBAR ================= */}
           <aside
@@ -603,14 +662,106 @@ function AppShell() {
                 <Route
                   path="/tasks"
                   element={
-                    <TasksPage
-                      tasks={tasks}
-                      setTasks={setTasks}
-                      onRefresh={() => loadAllData(true)}
-                      gradientCSS={gradientCSS}
-                      notify={notify}
-                      showToast={notify}
-                    />
+                    <ServiceRoute user={user} serviceKey="tasks" label="Tasks">
+                      <TasksPage
+                        tasks={tasks}
+                        setTasks={setTasks}
+                        onRefresh={() => loadAllData(true)}
+                        gradientCSS={gradientCSS}
+                        notify={notify}
+                        showToast={notify}
+                      />
+                    </ServiceRoute>
+                  }
+                />
+                <Route
+                  path="/diary"
+                  element={
+                    <ServiceRoute user={user} serviceKey="diary" label="Daily Diary">
+                      <DiaryPage
+                        diary={diary}
+                        setDiary={setDiary}
+                        gradientCSS={gradientCSS}
+                        notify={notify}
+                        showToast={notify}
+                      />
+                    </ServiceRoute>
+                  }
+                />
+                <Route
+                  path="/spend"
+                  element={
+                    <ServiceRoute user={user} serviceKey="spend" label="Spend Analyzer">
+                      <SpendPage
+                        transactions={transactions}
+                        setTransactions={setTransactions}
+                        monthlyBudget={monthlyBudget}
+                        setMonthlyBudget={setMonthlyBudget}
+                        darkMode={darkMode}
+                        gradientCSS={gradientCSS}
+                        gradientConfig={gradientConfig}
+                        notify={notify}
+                        showToast={notify}
+                      />
+                    </ServiceRoute>
+                  }
+                />
+                <Route
+                  path="/events"
+                  element={
+                    <ServiceRoute user={user} serviceKey="events" label="Event Store">
+                      <EventsPage
+                        events={events}
+                        setEvents={setEvents}
+                        gradientCSS={gradientCSS}
+                        gradientConfig={gradientConfig}
+                        notify={notify}
+                        showToast={notify}
+                      />
+                    </ServiceRoute>
+                  }
+                />
+                <Route
+                  path="/planner"
+                  element={
+                    <ServiceRoute user={user} serviceKey="planner" label="Year Planner">
+                      <PlannerPage
+                        goals={goals}
+                        setGoals={setGoals}
+                        diary={diary}
+                        gradientCSS={gradientCSS}
+                        notify={notify}
+                        showToast={notify}
+                      />
+                    </ServiceRoute>
+                  }
+                />
+                <Route
+                  path="/chat"
+                  element={
+                    <ServiceRoute user={user} serviceKey="chat" label="Real-Time Chat">
+                      <ChatPage
+                        currentUser={user}
+                        onlineUserIds={onlineUserIds}
+                        onUnreadChange={setUnreadChatCount}
+                        gradientCSS={gradientCSS}
+                        notify={notify}
+                        showToast={notify}
+                      />
+                    </ServiceRoute>
+                  }
+                />
+                <Route
+                  path="/video"
+                  element={
+                    <ServiceRoute user={user} serviceKey="video_call" label="Video Call">
+                      <VideoCallPage
+                        currentUser={user}
+                        gradientCSS={gradientCSS}
+                        notify={notify}
+                        showToast={notify}
+                      />
+                    </ServiceRoute>
                   }
                 />
                 <Route
@@ -685,6 +836,18 @@ function AppShell() {
                   element={
                     <VideoCallPage
                       currentUser={user}
+                      gradientCSS={gradientCSS}
+                      notify={notify}
+                      showToast={notify}
+                    />
+                  }
+                />
+                <Route
+                  path="/subscription"
+                  element={
+                    <SubscriptionPage
+                      user={user}
+                      setUser={setUser}
                       gradientCSS={gradientCSS}
                       notify={notify}
                       showToast={notify}
@@ -810,6 +973,7 @@ function AppShell() {
             </div>
           )}
         </div>
+        )}
       </ProtectedRoute>
     </div>
   );

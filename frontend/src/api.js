@@ -138,12 +138,19 @@ async function mutate(method, url, data) {
 // ============================================================================
 
 export const api = {
-  // Auth & Admin
+  // Auth, Subscriptions & Governance
   login: (payload) => mutate('POST', '/api/auth/login', payload),
   register: (payload) => mutate('POST', '/api/auth/register', payload),
   getMe: (opts) => cachedGet('/api/auth/me', opts),
+  getSubscriptionPlans: (opts) => cachedGet('/api/auth/plans', opts),
+  selectSubscriptionPlan: (planId) => mutate('POST', '/api/auth/subscription', { planId }),
   getAdminUsers: (opts) => cachedGet('/api/auth/admin/users', opts),
   updateAdminUser: (id, payload) => mutate('PATCH', `/api/auth/admin/users/${id}`, payload),
+  getGovernanceOverview: (opts) => cachedGet('/api/auth/governance/overview', opts),
+  updatePlanConfig: (planId, payload) =>
+    mutate('PATCH', `/api/auth/governance/plans/${planId}`, payload),
+  updateGlobalServices: (payload) =>
+    mutate('PATCH', '/api/auth/governance/global-services', payload),
 
   // Tasks
   getTasks: (opts) => cachedGet('/api/tasks', opts),

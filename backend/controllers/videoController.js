@@ -1,16 +1,15 @@
 import { prisma } from '../prisma.js';
+import { resolveUserEntitlements } from '../services/rbacService.js';
 
 /**
  * GET /api/video/config
- * Returns WebRTC ICE server configuration and service entitlements.
- * Structured so future role-based access, subscription tiers, and custom
- * TURN servers can be controlled centrally from the backend.
+ * Resolves live subscription & custom-service entitlements for Video & Audio Calls.
  */
 export async function getVideoServiceConfig(req, res) {
   try {
-    const role = req.user?.role || 'user';
+    const entitlements = await resolveUserEntitlements(req.user);
+    const allowVideoCall = Boolean(entitlements.services?.video_call);
 
-    // Default free Google STUN servers (can be extended with TURN via env vars)
     const iceServers = [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' }
@@ -26,15 +25,16 @@ export async function getVideoServiceConfig(req, res) {
 
     res.json({
       service: 'video_call',
-      enabled: true,
+      enabled: allowVideoCall,
       namespace: '/video',
       entitlements: {
-        role,
-        plan: 'free',
-        allowVideo: true,
-        allowAudio: true,
-        allowScreenShare: true,
-        maxCallMinutes: role === 'admin' ? 0 : 60 // 0 = unlimited
+        role: entitlements.role,
+        plan: entitlements.planId,
+        planName: entitlements.planName,
+        allowVideo: allowVideoCall,
+        allowAudio: allowVideoCall,
+        allowScreenShare: allowVideoCall && Boolean(entitlements.limits?.allowScreenShare),
+        maxCallMinutes: Number(entitlements.limits?.maxVideoMinutes ?? 0)
       },
       iceServers
     });

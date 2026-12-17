@@ -1086,10 +1086,32 @@ export default function VideoCallPage({
           <div className="pt-3 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between text-[11px] text-stone-400">
             <span className="inline-flex items-center gap-1">
               <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-              Isolated Service (`/video` namespace) — Ready for role-based &amp; subscription gating
+              Isolated Service (`/video` namespace) — Governed by Role &amp; Subscription Plan
             </span>
-            <span>Plan: {(serviceConfig?.entitlements?.plan || 'free').toUpperCase()}</span>
+            <span>
+              Plan: {(serviceConfig?.entitlements?.planName || serviceConfig?.entitlements?.plan || 'free').toUpperCase()}
+            </span>
           </div>
+
+          {serviceConfig && serviceConfig.enabled === false && (
+            <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-bold text-amber-900 dark:text-amber-200">
+                  Video &amp; Audio Call is locked on your current plan ({serviceConfig.entitlements?.planName || 'Free Starter'})
+                </p>
+                <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
+                  Upgrade to Pro / Enterprise in Subscription Plans or request a custom service override from an Administrator.
+                </p>
+              </div>
+              <a
+                href="/subscription"
+                style={{ background: gradientCSS }}
+                className="px-4 py-2 rounded-xl text-white text-xs font-semibold shrink-0 text-center"
+              >
+                Upgrade Plan
+              </a>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -6,7 +6,11 @@ import pg from 'pg';
 import { pool } from './db.js';
 import { prisma } from './prisma.js';
 import { ensureSchemas } from './services/schemaService.js';
-import { requireAuth } from './middleware/authMiddleware.js';
+import {
+  requireAuth,
+  requireNotInMaintenance,
+  requireServiceAccess
+} from './middleware/authMiddleware.js';
 import { initSocketServer } from './socket.js';
 
 // Module Routers
@@ -65,14 +69,14 @@ app.get('/api/health', async (_req, res) => {
 
 // Mount Modular API Routes
 app.use('/api/auth', authRoutes);
-app.use('/api/tasks', requireAuth, taskRoutes);
-app.use('/api/diary', requireAuth, diaryRoutes);
-app.use('/api/transactions', requireAuth, transactionRoutes);
-app.use('/api/events', requireAuth, eventRoutes);
-app.use('/api/goals', requireAuth, goalRoutes);
-app.use('/api/settings', requireAuth, settingRoutes);
-app.use('/api/chat', requireAuth, chatRoutes);
-app.use('/api/video', requireAuth, videoRoutes);
+app.use('/api/tasks', requireAuth, requireServiceAccess('tasks'), taskRoutes);
+app.use('/api/diary', requireAuth, requireServiceAccess('diary'), diaryRoutes);
+app.use('/api/transactions', requireAuth, requireServiceAccess('spend'), transactionRoutes);
+app.use('/api/events', requireAuth, requireServiceAccess('events'), eventRoutes);
+app.use('/api/goals', requireAuth, requireServiceAccess('planner'), goalRoutes);
+app.use('/api/settings', requireAuth, requireNotInMaintenance, settingRoutes);
+app.use('/api/chat', requireAuth, requireServiceAccess('chat'), chatRoutes);
+app.use('/api/video', requireAuth, requireServiceAccess('video_call'), videoRoutes);
 
 // Start HTTP + WebSocket Server
 httpServer.listen(PORT, async () => {

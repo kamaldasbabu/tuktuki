@@ -1,9 +1,6 @@
 import * as authService from '../services/authService.js';
+import * as rbacService from '../services/rbacService.js';
 
-
-/**
- * POST /api/auth/register
- */
 export async function register(req, res) {
   try {
     const {
@@ -59,14 +56,9 @@ export async function register(req, res) {
   }
 }
 
-/**
- * POST /api/auth/login
- * Accepts only email and password.
- */
 export async function login(req, res) {
   try {
     const { email, password } = req.body || {};
-
     if (!email || !String(email).trim()) {
       return res.status(400).json({ error: 'Email is required.' });
     }
@@ -82,9 +74,6 @@ export async function login(req, res) {
   }
 }
 
-/**
- * GET /api/auth/me
- */
 export async function me(req, res) {
   try {
     const user = await authService.getUserById(req.user.id);
@@ -95,9 +84,37 @@ export async function me(req, res) {
   }
 }
 
-/**
- * GET /api/auth/admin/users
- */
+// ============================================================================
+// SUBSCRIPTION PLANS & SELF-SERVICE PLAN SWITCHING
+// ============================================================================
+
+export async function listPlans(_req, res) {
+  try {
+    const plans = await rbacService.getAllSubscriptionPlans();
+    res.json({
+      plans,
+      serviceCatalog: rbacService.SERVICE_CATALOG
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+export async function selectSubscriptionPlan(req, res) {
+  try {
+    const { planId } = req.body || {};
+    if (!planId) return res.status(400).json({ error: 'planId is required.' });
+    const updatedUser = await authService.changeOwnSubscription(req.user.id, planId);
+    res.json({ user: updatedUser });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
+}
+
+// ============================================================================
+// ADMIN / SUPER ADMIN / GOD GOVERNANCE ENDPOINTS
+// ============================================================================
+
 export async function listUsers(_req, res) {
   try {
     const users = await authService.getAllUsersForAdmin();
@@ -107,15 +124,42 @@ export async function listUsers(_req, res) {
   }
 }
 
-/**
- * PATCH /api/auth/admin/users/:id
- */
 export async function updateUserAdmin(req, res) {
   try {
-    const { role, status } = req.body || {};
-    const updated = await authService.updateUserByAdmin(req.params.id, { role, status });
+    const updated = await authService.updateUserGovernance(req.user, req.params.id, req.body || {});
     res.json(updated);
   } catch (err) {
     res.status(err.statusCode || 500).json({ error: err.message });
+  }
+}
+
+export async function getGovernanceOverview(_req, res) {
+  try {
+    const overview = await authService.getSystemGovernanceOverview();
+    res.json({
+      ...overview,
+      serviceCatalog: rbacService.SERVICE_CATALOG,
+      roleLevels: rbacService.ROLE_LEVELS
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+export async function updatePlanConfig(req, res) {
+  try {
+    const updated = await rbacService.updateSubscriptionPlan(req.params.planId, req.body || {});
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+}
+
+export async function updateGlobalServices(req, res) {
+  try {
+    const updated = await rbacService.updateGlobalServiceFlags(req.body || {});
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 }
