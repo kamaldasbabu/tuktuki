@@ -29,6 +29,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Palette,
+  Menu,
   X
 } from 'lucide-react';
 import { api, clearApiCache } from './api.js';
@@ -151,6 +152,7 @@ function AppShell() {
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('lifelog_dark') === 'true');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [themeDrawerOpen, setThemeDrawerOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [gradientConfig, setGradientConfig] = useState(() => {
     try {
       const saved = localStorage.getItem('lifelog_gradient');
@@ -442,6 +444,19 @@ function AppShell() {
   const currentPageTitle =
     navItems.find((n) => (n.end ? location.pathname === n.to : location.pathname.startsWith(n.to)))
       ?.label || 'LifeLog';
+
+  const mobilePrimaryPaths = ['/', '/diary', '/spend', '/chat'];
+  const mobilePrimaryItems = useMemo(
+    () => navItems.filter((item) => mobilePrimaryPaths.includes(item.to)),
+    [navItems]
+  );
+  const mobileMoreItems = useMemo(
+    () => navItems.filter((item) => !mobilePrimaryPaths.includes(item.to)),
+    [navItems]
+  );
+  const isMoreRouteActive = mobileMoreItems.some((item) =>
+    item.end ? location.pathname === item.to : location.pathname.startsWith(item.to)
+  );
 
   const isAuthPage = location.pathname === '/login' || location.pathname === '/register';
   const isMaintenanceBlocked = Boolean(user?.entitlements?.maintenanceMode);
@@ -807,7 +822,6 @@ function AppShell() {
                       element={
                         <ServiceRoute user={user} serviceKey="video_call" label="Video Call">
                           <VideoCallPage
-                            currentUser={user}
                             gradientCSS={gradientCSS}
                             notify={notify}
                             showToast={notify}
@@ -868,35 +882,107 @@ function AppShell() {
                 </main>
               </div>
 
-              {/* ================= MOBILE BOTTOM NAV ================= */}
-              <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-stone-900/95 backdrop-blur-md border-t border-stone-200 dark:border-stone-800 flex items-center justify-around px-1 py-1.5 overflow-x-auto">
-                {navItems.map((item) => {
+              {/* ================= MOBILE BOTTOM NAV (4 Primary + More) ================= */}
+              <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-stone-900/95 backdrop-blur-md border-t border-stone-200 dark:border-stone-800 grid grid-cols-5 px-1 py-1.5">
+                {mobilePrimaryItems.map((item) => {
                   const Icon = item.icon;
                   return (
                     <NavLink
                       key={item.to}
                       to={item.to}
                       end={item.end}
+                      onClick={() => setMobileMoreOpen(false)}
                       style={({ isActive }) => (isActive ? { color: gradientConfig.c1 } : undefined)}
                       className={({ isActive }) =>
-                        `relative flex flex-col items-center justify-center py-1 px-1.5 rounded-xl min-w-[48px] ${
+                        `relative flex flex-col items-center justify-center py-1 px-1 rounded-xl ${
                           isActive ? 'font-bold' : 'text-stone-500 dark:text-stone-400'
                         }`
                       }
                     >
                       <Icon className="w-5 h-5" />
                       {item.badge > 0 && (
-                        <span className="absolute top-0.5 right-2 px-1 min-w-[14px] h-[14px] rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">
+                        <span className="absolute top-0.5 right-3 px-1 min-w-[14px] h-[14px] rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">
                           {item.badge}
                         </span>
                       )}
                       <span className="text-[10px] font-medium mt-0.5 truncate">
-                        {item.label.split(' ')[0]}
+                        {item.label === 'Daily Diary'
+                          ? 'Diary'
+                          : item.label === 'Spend Analyzer'
+                          ? 'Spend'
+                          : item.label}
                       </span>
                     </NavLink>
                   );
                 })}
+
+                <button
+                  type="button"
+                  onClick={() => setMobileMoreOpen((prev) => !prev)}
+                  style={mobileMoreOpen || isMoreRouteActive ? { color: gradientConfig.c1 } : undefined}
+                  className={`relative flex flex-col items-center justify-center py-1 px-1 rounded-xl cursor-pointer ${
+                    mobileMoreOpen || isMoreRouteActive
+                      ? 'font-bold'
+                      : 'text-stone-500 dark:text-stone-400'
+                  }`}
+                >
+                  <Menu className="w-5 h-5" />
+                  <span className="text-[10px] font-medium mt-0.5 truncate">More</span>
+                </button>
               </nav>
+
+              {/* ================= MOBILE "MORE" FEATURES SHEET ================= */}
+              {mobileMoreOpen && (
+                <div
+                  className="md:hidden fixed inset-0 z-40 bg-black/50 backdrop-blur-xs flex items-end"
+                  onClick={() => setMobileMoreOpen(false)}
+                >
+                  <div
+                    className="w-full rounded-t-3xl bg-white dark:bg-stone-900 border-t border-stone-200 dark:border-stone-800 p-5 pb-24 shadow-2xl space-y-4"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-bold text-base">More Features</h3>
+                      <button
+                        type="button"
+                        onClick={() => setMobileMoreOpen(false)}
+                        className="p-1.5 rounded-xl bg-stone-100 dark:bg-stone-800 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-3">
+                      {mobileMoreItems.map((item) => {
+                        const Icon = item.icon;
+                        return (
+                          <NavLink
+                            key={item.to}
+                            to={item.to}
+                            end={item.end}
+                            onClick={() => setMobileMoreOpen(false)}
+                            style={({ isActive }) =>
+                              isActive ? { background: gradientCSS } : undefined
+                            }
+                            className={({ isActive }) =>
+                              `relative flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl border text-center transition-all ${
+                                isActive
+                                  ? 'text-white border-transparent shadow-sm'
+                                  : 'bg-stone-50 dark:bg-stone-800/70 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-200'
+                              }`
+                            }
+                          >
+                            <Icon className="w-5 h-5" />
+                            <span className="text-[11px] font-semibold leading-tight">
+                              {item.label}
+                            </span>
+                          </NavLink>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* ================= THEME PICKER DRAWER ================= */}
               {themeDrawerOpen && (
