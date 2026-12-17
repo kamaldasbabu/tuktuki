@@ -6,7 +6,7 @@ import { pool } from '../db.js';
 export async function ensureSchemas() {
   try {
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS users (
+           CREATE TABLE IF NOT EXISTS users (
         id SERIAL PRIMARY KEY,
         first_name VARCHAR(80) NOT NULL,
         last_name VARCHAR(80) NOT NULL,
@@ -170,6 +170,20 @@ export async function ensureSchemas() {
       );
       CREATE INDEX IF NOT EXISTS idx_chat_pair_created ON chat_messages(sender_id, receiver_id, created_at);
       CREATE INDEX IF NOT EXISTS idx_chat_unread ON chat_messages(receiver_id, read_at);
+
+      -- User Connections (Request / Approve / Block / Unblock for Chat & Video Call)
+      CREATE TABLE IF NOT EXISTS user_connections (
+        id SERIAL PRIMARY KEY,
+        requester_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        addressee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'blocked')),
+        blocked_by_id INTEGER DEFAULT NULL REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW(),
+        CONSTRAINT uq_user_connection_pair UNIQUE (requester_id, addressee_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_conn_requester_status ON user_connections(requester_id, status);
+      CREATE INDEX IF NOT EXISTS idx_conn_addressee_status ON user_connections(addressee_id, status);
     `);
     console.log('Database schemas verified (RBAC roles, subscriptions, per-user modules & chat).');
   } catch (err) {

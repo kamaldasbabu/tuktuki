@@ -1,6 +1,6 @@
 import { verifyToken, getUserById } from './authService.js';
 import { resolveUserEntitlements } from './rbacService.js';
-
+import { canUsersCommunicate } from './connectionService.js';
 // Tracks active socket IDs per userId exclusively for the /video namespace
 const videoSocketsByUser = new Map();
 // Tracks users who manually paused incoming video calls
@@ -87,10 +87,16 @@ export function initVideoSocketNamespace(io) {
     });
 
     // 1. Initiate an outgoing Video or Audio call to a target user
-    socket.on('video:call_request', (payload = {}, ack) => {
+    socket.on('video:call_request', async (payload = {}, ack) => {
       const targetUserId = Number(payload.targetUserId);
       if (!targetUserId || targetUserId === userId) {
         if (typeof ack === 'function') ack({ ok: false, error: 'Invalid recipient.' });
+        return;
+      }
+
+      const access = await canUsersCommunicate(userId, targetUserId);
+      if (!access.allowed) {
+        if (typeof ack === 'function') ack({ ok: false, error: access.reason });
         return;
       }
 

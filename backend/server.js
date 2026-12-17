@@ -23,7 +23,7 @@ import goalRoutes from './routes/goalRoutes.js';
 import settingRoutes from './routes/settingRoutes.js';
 import chatRoutes from './routes/chatRoutes.js';
 import videoRoutes from './routes/videoRoutes.js';
-
+import connectionRoutes from './routes/connectionRoutes.js';
 // Return PostgreSQL DATE columns (OID 1082) as raw 'YYYY-MM-DD' strings
 // Prevents local-midnight -> UTC conversion (-1 day shift in IST)
 pg.types.setTypeParser(1082, (val) => val);
@@ -77,7 +77,7 @@ app.use('/api/goals', requireAuth, requireServiceAccess('planner'), goalRoutes);
 app.use('/api/settings', requireAuth, requireNotInMaintenance, settingRoutes);
 app.use('/api/chat', requireAuth, requireServiceAccess('chat'), chatRoutes);
 app.use('/api/video', requireAuth, requireServiceAccess('video_call'), videoRoutes);
-
+app.use('/api/connections', requireAuth, requireNotInMaintenance, connectionRoutes);
 // Start HTTP + WebSocket Server
 httpServer.listen(PORT, async () => {
   await ensureSchemas();

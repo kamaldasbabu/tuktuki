@@ -42,7 +42,8 @@ yearGoals        YearGoal[]
 settings         UserSetting[]
 sentMessages     ChatMessage[] @relation("SentMessages")
 receivedMessages ChatMessage[] @relation("ReceivedMessages")
-
+sentConnections     UserConnection[] @relation("SentConnections")
+receivedConnections UserConnection[] @relation("ReceivedConnections")
 @@map("users")
 }
 
@@ -211,6 +212,30 @@ receiver User @relation("ReceivedMessages", fields: [receiverId], references: [i
 @@index([senderId, receiverId, createdAt], map: "idx_chat_pair_created")
 @@index([receiverId, readAt], map: "idx_chat_unread")
 @@map("chat_messages")
+}
+
+
+
+// ============================================================================
+// USER CONNECTIONS (FRIEND REQUESTS, APPROVED CONTACTS & BLOCK LIST)
+// ============================================================================
+
+model UserConnection {
+id          Int      @id @default(autoincrement())
+requesterId Int      @map("requester_id")
+addresseeId Int      @map("addressee_id")
+status      String   @default("pending") @db.VarChar(20) // 'pending' | 'accepted' | 'blocked'
+blockedById Int?     @map("blocked_by_id")
+createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+requester User @relation("SentConnections", fields: [requesterId], references: [id], onDelete: Cascade)
+addressee User @relation("ReceivedConnections", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+@@unique([requesterId, addresseeId], map: "uq_user_connection_pair")
+@@index([requesterId, status], map: "idx_conn_requester_status")
+@@index([addresseeId, status], map: "idx_conn_addressee_status")
+@@map("user_connections")
 }
 
 // ============================================================================

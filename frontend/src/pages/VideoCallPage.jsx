@@ -9,6 +9,7 @@ import {
   PhoneOff,
   MonitorUp,
   MonitorOff,
+  SwitchCamera,
   Search,
   Wifi,
   WifiOff,
@@ -20,16 +21,7 @@ import {
   Volume2
 } from 'lucide-react';
 import { api } from '../api.js';
-import { getVideoSocket } from '../videoSocket.js';
-
-// ============================================================================
-// DEFAULT ICE SERVERS & HELPERS
-// ============================================================================
-
-const DEFAULT_ICE_SERVERS = [
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' }
-];
+import { useVideoCall } from '../context/VideoCallContext.jsx';
 
 const formatDuration = (totalSeconds) => {
   const hrs = Math.floor(totalSeconds / 3600);
@@ -49,97 +41,58 @@ const getInitials = (person) => {
   return (person.email || 'U').trim()[0].toUpperCase();
 };
 
-// ============================================================================
-// MAIN VIDEO CALL PAGE COMPONENT (DECOUPLED WEBRTC SERVICE)
-// ============================================================================
-
 export default function VideoCallPage({
-  currentUser,
   gradientCSS = 'linear-gradient(135deg, #f59e0b, #ea580c)',
   notify,
   showToast
 }) {
   const toast = notify || showToast || (() => {});
-  const myName =
-    currentUser?.fullName ||
-    `${currentUser?.firstName || ''} ${currentUser?.lastName || ''}`.trim() ||
-    currentUser?.email ||
-    'User';
 
-  // Service Config & Directory State
-  const [serviceConfig, setServiceConfig] = useState(null);
+  // Consume global persistent VideoCallContext (never drops call on tab switch!)
+  const {
+    serviceConfig,
+    socketStatus,
+    availableUserIds,
+    acceptingCalls,
+    setAvailability,
+    callState,
+    callType,
+    activePeer,
+    incomingCall,
+    callSeconds,
+    micMuted,
+    cameraOff,
+    cameraFacing,
+    screenSharing,
+    remoteMediaState,
+    startCall,
+    acceptIncomingCall,
+    declineIncomingCall,
+    hangup,
+    toggleMic,
+    toggleCamera,
+    switchCamera,
+    toggleScreenShare,
+    attachStreamsToElement
+  } = useVideoCall();
+
   const [contacts, setContacts] = useState([]);
   const [loadingDirectory, setLoadingDirectory] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Video Socket Presence State (Isolated `/video` namespace)
-  const [socketStatus, setSocketStatus] = useState('connecting');
-  const [availableUserIds, setAvailableUserIds] = useState([]);
-  const [acceptingCalls, setAcceptingCalls] = useState(true);
-
-  // Call State Machine: 'idle' | 'calling' | 'ringing' | 'connected'
-  const [callState, setCallState] = useState('idle');
-  const [callType, setCallType] = useState('video'); // 'video' | 'audio'
-  const [activePeer, setActivePeer] = useState(null);
-  const [incomingCall, setIncomingCall] = useState(null);
-  const [callSeconds, setCallSeconds] = useState(0);
-
-  // Local & Remote Media Controls State
-  const [micMuted, setMicMuted] = useState(false);
-  const [cameraOff, setCameraOff] = useState(false);
-  const [screenSharing, setScreenSharing] = useState(false);
-  const [remoteMediaState, setRemoteMediaState] = useState({
-    micMuted: false,
-    cameraOff: false,
-    screenSharing: false
-  });
-
-  // WebRTC & DOM Refs
-  const pcRef = useRef(null);
-  const localStreamRef = useRef(null);
-  const screenStreamRef = useRef(null);
-  const remoteStreamRef = useRef(null);
-  const pendingCandidatesRef = useRef([]);
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
-  const activePeerRef = useRef(null);
-  const callStateRef = useRef('idle');
 
+  // Re-attach live global streams whenever this page mounts or camera/screen state changes
   useEffect(() => {
-    activePeerRef.current = activePeer;
-  }, [activePeer]);
-
-  useEffect(() => {
-    callStateRef.current = callState;
-  }, [callState]);
-
-  // Attach media streams whenever video elements mount/update
-  const attachStreamsToVideoElements = useCallback(() => {
-    if (localVideoRef.current && localStreamRef.current) {
-      localVideoRef.current.srcObject = localStreamRef.current;
-    }
-    if (remoteVideoRef.current && remoteStreamRef.current) {
-      remoteVideoRef.current.srcObject = remoteStreamRef.current;
-    }
-  }, []);
-
-  useEffect(() => {
-    attachStreamsToVideoElements();
-  }, [callState, cameraOff, screenSharing, attachStreamsToVideoElements]);
-
-  // ==========================================================================
-  // LOAD VIDEO SERVICE CONFIG & DIRECTORY
-  // ==========================================================================
+    attachStreamsToElement(localVideoRef.current, remoteVideoRef.current);
+  }, [callState, cameraOff, screenSharing, cameraFacing, attachStreamsToElement]);
 
   const loadVideoDirectory = useCallback(
     async (force = false) => {
       try {
         setLoadingDirectory(true);
-        const [cfg, list] = await Promise.all([
-          api.getVideoConfig({ force }).catch(() => null),
-          api.getVideoContacts({ force })
-        ]);
-        if (cfg) setServiceConfig(cfg);
+        const list = await api.getVideoContacts({ force });
         setContacts(Array.isArray(list) ? list : []);
       } catch (err) {
         toast(`Failed to load Video Call directory: ${err.message}`);
@@ -153,526 +106,6 @@ export default function VideoCallPage({
   useEffect(() => {
     loadVideoDirectory();
   }, [loadVideoDirectory]);
-
-  // ==========================================================================
-  // CLEANUP WEBRTC PEER & LOCAL CAMERA/MIC STREAMS
-  // ==========================================================================
-
-  const cleanupCallResources = useCallback(() => {
-    if (screenStreamRef.current) {
-      screenStreamRef.current.getTracks().forEach((t) => t.stop());
-      screenStreamRef.current = null;
-    }
-    if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((t) => t.stop());
-      localStreamRef.current = null;
-    }
-    if (pcRef.current) {
-      try {
-        pcRef.current.ontrack = null;
-        pcRef.current.onicecandidate = null;
-        pcRef.current.onconnectionstatechange = null;
-        pcRef.current.close();
-      } catch {
-        // Ignore close errors
-      }
-      pcRef.current = null;
-    }
-
-    remoteStreamRef.current = null;
-    pendingCandidatesRef.current = [];
-
-    if (localVideoRef.current) localVideoRef.current.srcObject = null;
-    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
-
-    setCallState('idle');
-    setActivePeer(null);
-    setIncomingCall(null);
-    setCallSeconds(0);
-    setMicMuted(false);
-    setCameraOff(false);
-    setScreenSharing(false);
-    setRemoteMediaState({ micMuted: false, cameraOff: false, screenSharing: false });
-  }, []);
-
-  // Ensure camera & microphone are released if user navigates away from VideoCallPage
-  useEffect(() => {
-    return () => {
-      if (activePeerRef.current && callStateRef.current !== 'idle') {
-        const vSocket = getVideoSocket();
-        vSocket?.emit('video:hangup', { targetUserId: activePeerRef.current.id });
-      }
-      cleanupCallResources();
-    };
-  }, [cleanupCallResources]);
-
-  // Live Call Timer
-  useEffect(() => {
-    if (callState !== 'connected') return;
-    const timer = setInterval(() => {
-      setCallSeconds((prev) => prev + 1);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [callState]);
-
-  // ==========================================================================
-  // ACQUIRE USER MEDIA & CREATE RTCPeerConnection
-  // ==========================================================================
-
-  const acquireLocalMedia = async (requestedType = 'video') => {
-    if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error('Camera/Microphone access requires HTTPS or localhost.');
-    }
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: requestedType === 'video' ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false
-      });
-      localStreamRef.current = stream;
-      setMicMuted(false);
-      setCameraOff(requestedType !== 'video');
-      return stream;
-    } catch (err) {
-      // If video failed (e.g., no webcam attached), try falling back to audio-only
-      if (requestedType === 'video') {
-        const audioOnlyStream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
-          video: false
-        });
-        localStreamRef.current = audioOnlyStream;
-        setCallType('audio');
-        setMicMuted(false);
-        setCameraOff(true);
-        toast('Camera unavailable — switched to Audio Call automatically.');
-        return audioOnlyStream;
-      }
-      throw err;
-    }
-  };
-
-  const createPeerConnection = useCallback(
-    (peerId) => {
-      const iceServers = serviceConfig?.iceServers || DEFAULT_ICE_SERVERS;
-      const pc = new RTCPeerConnection({ iceServers });
-
-      // Add local tracks to PeerConnection
-      if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach((track) => {
-          pc.addTrack(track, localStreamRef.current);
-        });
-      }
-
-      // Prepare remote stream container
-      const remoteStream = new MediaStream();
-      remoteStreamRef.current = remoteStream;
-
-      pc.ontrack = (event) => {
-        if (event.streams && event.streams[0]) {
-          remoteStreamRef.current = event.streams[0];
-        } else if (event.track) {
-          remoteStream.addTrack(event.track);
-        }
-        if (remoteVideoRef.current) {
-          remoteVideoRef.current.srcObject = remoteStreamRef.current;
-        }
-      };
-
-      pc.onicecandidate = (event) => {
-        if (event.candidate) {
-          const vSocket = getVideoSocket();
-          vSocket?.emit('video:signal', {
-            targetUserId: peerId,
-            signal: { type: 'candidate', candidate: event.candidate }
-          });
-        }
-      };
-
-      pc.onconnectionstatechange = () => {
-        const state = pc.connectionState;
-        if (state === 'connected') {
-          setCallState('connected');
-        } else if (state === 'failed' || state === 'closed') {
-          toast('Call connection closed.');
-          cleanupCallResources();
-        }
-      };
-
-      pcRef.current = pc;
-      attachStreamsToVideoElements();
-      return pc;
-    },
-    [serviceConfig, attachStreamsToVideoElements, cleanupCallResources, toast]
-  );
-
-  // ==========================================================================
-  // DEDICATED `/video` SOCKET.IO SIGNALING LISTENERS
-  // ==========================================================================
-
-  useEffect(() => {
-    const vSocket = getVideoSocket();
-    if (!vSocket) return;
-
-    setSocketStatus(vSocket.connected ? 'connected' : 'connecting');
-
-    const handleConnect = () => {
-      setSocketStatus('connected');
-      vSocket.emit('video:set_availability', { available: acceptingCalls });
-    };
-    const handleDisconnect = () => setSocketStatus('disconnected');
-    const handleConnectError = () => setSocketStatus('connecting');
-
-    const handlePresence = ({ availableUserIds: ids }) => {
-      setAvailableUserIds(Array.isArray(ids) ? ids.map(Number) : []);
-    };
-
-    const handleIncomingCall = (payload) => {
-      if (!payload?.callerId) return;
-      // Busy if already in a call
-      if (callStateRef.current !== 'idle') {
-        vSocket.emit('video:call_response', {
-          callerId: payload.callerId,
-          accepted: false,
-          reason: 'busy'
-        });
-        return;
-      }
-
-      setIncomingCall(payload);
-      setCallState('ringing');
-    };
-
-    const handleCallResponse = async ({ responderId, accepted, reason }) => {
-      const peer = activePeerRef.current;
-      if (!peer || Number(responderId) !== Number(peer.id)) return;
-
-      if (!accepted) {
-        toast(
-          reason === 'busy'
-            ? `${peer.fullName} is currently on another call.`
-            : `${peer.fullName} declined the call.`
-        );
-        cleanupCallResources();
-        return;
-      }
-
-      // Callee accepted -> Caller creates and sends WebRTC SDP Offer
-      try {
-        const pc = createPeerConnection(peer.id);
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-
-        vSocket.emit('video:signal', {
-          targetUserId: peer.id,
-          signal: { type: 'offer', sdp: pc.localDescription }
-        });
-        setCallState('connected');
-      } catch (err) {
-        toast(`Failed to establish WebRTC offer: ${err.message}`);
-        cleanupCallResources();
-      }
-    };
-
-    const handleSignal = async ({ senderId, signal }) => {
-      const peer = activePeerRef.current;
-      if (!peer || Number(senderId) !== Number(peer.id) || !signal) return;
-
-      try {
-        let pc = pcRef.current;
-        if (!pc && signal.type === 'offer') {
-          pc = createPeerConnection(peer.id);
-        }
-        if (!pc) return;
-
-        if (signal.type === 'offer' && signal.sdp) {
-          await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
-
-          // Flush any ICE candidates that arrived early
-          for (const cand of pendingCandidatesRef.current) {
-            await pc.addIceCandidate(new RTCIceCandidate(cand));
-          }
-          pendingCandidatesRef.current = [];
-
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-
-          vSocket.emit('video:signal', {
-            targetUserId: peer.id,
-            signal: { type: 'answer', sdp: pc.localDescription }
-          });
-          setCallState('connected');
-        } else if (signal.type === 'answer' && signal.sdp) {
-          await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
-
-          for (const cand of pendingCandidatesRef.current) {
-            await pc.addIceCandidate(new RTCIceCandidate(cand));
-          }
-          pendingCandidatesRef.current = [];
-        } else if (signal.type === 'candidate' && signal.candidate) {
-          if (pc.remoteDescription && pc.remoteDescription.type) {
-            await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
-          } else {
-            pendingCandidatesRef.current.push(signal.candidate);
-          }
-        }
-      } catch (err) {
-        console.error('WebRTC signal error:', err);
-      }
-    };
-
-    const handleRemoteMediaState = ({ senderId, micMuted: m, cameraOff: c, screenSharing: s }) => {
-      if (Number(senderId) === Number(activePeerRef.current?.id)) {
-        setRemoteMediaState({
-          micMuted: Boolean(m),
-          cameraOff: Boolean(c),
-          screenSharing: Boolean(s)
-        });
-      }
-    };
-
-    const handleRemoteHangup = ({ senderId }) => {
-      if (Number(senderId) === Number(activePeerRef.current?.id) || Number(senderId) === Number(incomingCall?.callerId)) {
-        toast('The other participant ended the call.');
-        cleanupCallResources();
-      }
-    };
-
-    if (vSocket.connected) {
-      handleConnect();
-    }
-
-    vSocket.on('connect', handleConnect);
-    vSocket.on('disconnect', handleDisconnect);
-    vSocket.on('connect_error', handleConnectError);
-    vSocket.on('video:presence', handlePresence);
-    vSocket.on('video:incoming_call', handleIncomingCall);
-    vSocket.on('video:call_response', handleCallResponse);
-    vSocket.on('video:signal', handleSignal);
-    vSocket.on('video:media_state', handleRemoteMediaState);
-    vSocket.on('video:hangup', handleRemoteHangup);
-
-    return () => {
-      vSocket.off('connect', handleConnect);
-      vSocket.off('disconnect', handleDisconnect);
-      vSocket.off('connect_error', handleConnectError);
-      vSocket.off('video:presence', handlePresence);
-      vSocket.off('video:incoming_call', handleIncomingCall);
-      vSocket.off('video:call_response', handleCallResponse);
-      vSocket.off('video:signal', handleSignal);
-      vSocket.off('video:media_state', handleRemoteMediaState);
-      vSocket.off('video:hangup', handleRemoteHangup);
-    };
-  }, [acceptingCalls, createPeerConnection, cleanupCallResources, toast, incomingCall?.callerId]);
-
-  // ==========================================================================
-  // CALL ACTIONS (START, ACCEPT, DECLINE, HANGUP, MUTE, CAMERA, SCREEN SHARE)
-  // ==========================================================================
-
-  const handleStartCall = async (peer, requestedType = 'video') => {
-    if (callState !== 'idle') return;
-    const vSocket = getVideoSocket();
-    if (!vSocket?.connected) {
-      toast('Video signaling server is still connecting. Please wait a moment.');
-      return;
-    }
-
-    try {
-      setCallType(requestedType);
-      setActivePeer(peer);
-      setCallState('calling');
-
-      await acquireLocalMedia(requestedType);
-      attachStreamsToVideoElements();
-
-      vSocket.emit(
-        'video:call_request',
-        {
-          targetUserId: peer.id,
-          callerName: myName,
-          callType: requestedType
-        },
-        (ack) => {
-          if (!ack?.ok) {
-            toast(ack?.error || 'Could not reach user.');
-            cleanupCallResources();
-          }
-        }
-      );
-    } catch (err) {
-      toast(`Media permission error: ${err.message}`);
-      cleanupCallResources();
-    }
-  };
-
-  const handleAcceptIncomingCall = async (answerType) => {
-    if (!incomingCall) return;
-    const vSocket = getVideoSocket();
-    const chosenType = answerType || incomingCall.callType || 'video';
-
-    const peerObj = contacts.find((c) => Number(c.id) === Number(incomingCall.callerId)) || {
-      id: incomingCall.callerId,
-      fullName: incomingCall.callerName || 'Caller',
-      email: incomingCall.callerEmail || ''
-    };
-
-    try {
-      setCallType(chosenType);
-      setActivePeer(peerObj);
-      setIncomingCall(null);
-      setCallState('connected');
-
-      await acquireLocalMedia(chosenType);
-      createPeerConnection(peerObj.id);
-
-      vSocket?.emit('video:call_response', {
-        callerId: peerObj.id,
-        accepted: true
-      });
-    } catch (err) {
-      toast(`Could not access microphone/camera: ${err.message}`);
-      vSocket?.emit('video:call_response', {
-        callerId: peerObj.id,
-        accepted: false,
-        reason: 'media_error'
-      });
-      cleanupCallResources();
-    }
-  };
-
-  const handleDeclineIncomingCall = () => {
-    if (!incomingCall) return;
-    const vSocket = getVideoSocket();
-    vSocket?.emit('video:call_response', {
-      callerId: incomingCall.callerId,
-      accepted: false,
-      reason: 'declined'
-    });
-    cleanupCallResources();
-  };
-
-  const handleHangup = () => {
-    const vSocket = getVideoSocket();
-    if (activePeer?.id) {
-      vSocket?.emit('video:hangup', { targetUserId: activePeer.id });
-    }
-    cleanupCallResources();
-  };
-
-  const toggleMic = () => {
-    if (!localStreamRef.current) return;
-    const nextMuted = !micMuted;
-    localStreamRef.current.getAudioTracks().forEach((track) => {
-      track.enabled = !nextMuted;
-    });
-    setMicMuted(nextMuted);
-
-    if (activePeer?.id) {
-      getVideoSocket()?.emit('video:media_state', {
-        targetUserId: activePeer.id,
-        micMuted: nextMuted,
-        cameraOff,
-        screenSharing
-      });
-    }
-  };
-
-  const toggleCamera = () => {
-    if (!localStreamRef.current) return;
-    const videoTracks = localStreamRef.current.getVideoTracks();
-    if (videoTracks.length === 0) {
-      toast('No camera track active in this call.');
-      return;
-    }
-    const nextCameraOff = !cameraOff;
-    videoTracks.forEach((track) => {
-      track.enabled = !nextCameraOff;
-    });
-    setCameraOff(nextCameraOff);
-
-    if (activePeer?.id) {
-      getVideoSocket()?.emit('video:media_state', {
-        targetUserId: activePeer.id,
-        micMuted,
-        cameraOff: nextCameraOff,
-        screenSharing
-      });
-    }
-  };
-
-  const toggleScreenShare = async () => {
-    if (!pcRef.current || !activePeer?.id) return;
-
-    // Stop screen sharing and revert back to webcam
-    if (screenSharing) {
-      if (screenStreamRef.current) {
-        screenStreamRef.current.getTracks().forEach((t) => t.stop());
-        screenStreamRef.current = null;
-      }
-      const camTrack = localStreamRef.current?.getVideoTracks()?.[0] || null;
-      const videoSender = pcRef.current.getSenders().find((s) => s.track?.kind === 'video');
-      if (videoSender && camTrack) {
-        await videoSender.replaceTrack(camTrack);
-      }
-      if (localVideoRef.current && localStreamRef.current) {
-        localVideoRef.current.srcObject = localStreamRef.current;
-      }
-      setScreenSharing(false);
-      getVideoSocket()?.emit('video:media_state', {
-        targetUserId: activePeer.id,
-        micMuted,
-        cameraOff,
-        screenSharing: false
-      });
-      return;
-    }
-
-    // Start screen sharing
-    try {
-      if (!navigator.mediaDevices?.getDisplayMedia) {
-        toast('Screen sharing is not supported in this browser.');
-        return;
-      }
-      const displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
-      const screenTrack = displayStream.getVideoTracks()[0];
-      screenStreamRef.current = displayStream;
-
-      const videoSender = pcRef.current.getSenders().find((s) => s.track?.kind === 'video');
-      if (videoSender) {
-        await videoSender.replaceTrack(screenTrack);
-      } else {
-        pcRef.current.addTrack(screenTrack, displayStream);
-      }
-
-      if (localVideoRef.current) {
-        localVideoRef.current.srcObject = displayStream;
-      }
-
-      setScreenSharing(true);
-      getVideoSocket()?.emit('video:media_state', {
-        targetUserId: activePeer.id,
-        micMuted,
-        cameraOff,
-        screenSharing: true
-      });
-
-      // Automatically revert if user clicks browser's native "Stop sharing" button
-      screenTrack.onended = () => {
-        toggleScreenShare();
-      };
-    } catch {
-      // User cancelled screen share prompt
-    }
-  };
-
-  const handleToggleAvailability = (checked) => {
-    setAcceptingCalls(checked);
-    getVideoSocket()?.emit('video:set_availability', { available: checked });
-    toast(checked ? 'You are available for Video/Audio calls.' : 'Incoming calls paused.');
-  };
-
-  // ==========================================================================
-  // FILTERED CONTACTS LIST
-  // ==========================================================================
 
   const availableSet = useMemo(() => new Set(availableUserIds.map(Number)), [availableUserIds]);
 
@@ -701,13 +134,9 @@ export default function VideoCallPage({
     [contacts, availableSet]
   );
 
-  // ==========================================================================
-  // RENDER
-  // ==========================================================================
-
   return (
     <div className="space-y-5">
-      {/* ================= SERVICE STATUS & ENTITLEMENT BAR ================= */}
+      {/* ================= SERVICE STATUS BAR ================= */}
       <div className="rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 px-4 py-3 shadow-xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           {socketStatus === 'connected' ? (
@@ -729,7 +158,7 @@ export default function VideoCallPage({
 
           <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 text-xs font-medium">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-            <span>P2P Encrypted WebRTC</span>
+            <span>P2P Encrypted • Stays alive across tabs</span>
           </span>
         </div>
 
@@ -738,7 +167,7 @@ export default function VideoCallPage({
             <input
               type="checkbox"
               checked={acceptingCalls}
-              onChange={(e) => handleToggleAvailability(e.target.checked)}
+              onChange={(e) => setAvailability(e.target.checked)}
               className="rounded accent-emerald-600 cursor-pointer"
             />
             <span>Available for Calls</span>
@@ -760,7 +189,7 @@ export default function VideoCallPage({
         </div>
       </div>
 
-      {/* ================= INCOMING CALL BANNER / MODAL ================= */}
+      {/* ================= INCOMING CALL BANNER ================= */}
       {callState === 'ringing' && incomingCall && (
         <div className="rounded-3xl bg-stone-900 text-white border border-amber-500/50 p-6 shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-4">
@@ -782,7 +211,7 @@ export default function VideoCallPage({
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              onClick={handleDeclineIncomingCall}
+              onClick={declineIncomingCall}
               className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold cursor-pointer"
             >
               <PhoneOff className="w-4 h-4" />
@@ -791,7 +220,7 @@ export default function VideoCallPage({
 
             <button
               type="button"
-              onClick={() => handleAcceptIncomingCall('audio')}
+              onClick={() => acceptIncomingCall('audio')}
               className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-white text-xs sm:text-sm font-semibold cursor-pointer"
             >
               <Phone className="w-4 h-4 text-emerald-400" />
@@ -800,7 +229,7 @@ export default function VideoCallPage({
 
             <button
               type="button"
-              onClick={() => handleAcceptIncomingCall('video')}
+              onClick={() => acceptIncomingCall('video')}
               className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-md cursor-pointer"
             >
               <Video className="w-4 h-4" />
@@ -810,11 +239,10 @@ export default function VideoCallPage({
         </div>
       )}
 
-      {/* ================= ACTIVE CALL STAGE (CALLING OR CONNECTED) ================= */}
+      {/* ================= ACTIVE CALL STAGE ================= */}
       {(callState === 'calling' || callState === 'connected') && activePeer && (
-        <div className="rounded-3xl bg-stone-950 text-white border border-stone-800 shadow-2xl overflow-hidden flex flex-col">
-          {/* Top Call Status Header */}
-          <div className="px-5 py-3.5 bg-stone-900/90 border-b border-stone-800 flex items-center justify-between gap-3">
+        <div className="rounded-3xl bg-stone-950 text-white border border-stone-800 shadow-2xl overflow-hidden flex flex-col h-[calc(100vh-13.5rem)] md:h-[calc(100vh-11rem)] min-h-[420px] max-h-[760px]">
+          <div className="px-5 py-3 bg-stone-900/90 border-b border-stone-800 flex items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-3">
               <div
                 style={{ background: gradientCSS }}
@@ -846,9 +274,7 @@ export default function VideoCallPage({
             </div>
           </div>
 
-          {/* Video Stage */}
-          <div className="relative bg-stone-900 h-[420px] sm:h-[500px] flex items-center justify-center overflow-hidden">
-            {/* Remote Video Stream */}
+          <div className="relative bg-stone-900 flex-1 min-h-0 flex items-center justify-center overflow-hidden">
             <video
               ref={remoteVideoRef}
               autoPlay
@@ -858,7 +284,6 @@ export default function VideoCallPage({
               }`}
             />
 
-            {/* Fallback Avatar when Ringing, Audio-Only, or Peer Camera Off */}
             {(callState === 'calling' || remoteMediaState.cameraOff || callType === 'audio') && (
               <div className="flex flex-col items-center justify-center text-center p-6">
                 <div
@@ -888,7 +313,7 @@ export default function VideoCallPage({
               </div>
             )}
 
-            {/* Local Picture-in-Picture (PiP) Preview */}
+            {/* Local Picture-in-Picture Preview */}
             <div className="absolute bottom-4 right-4 w-36 sm:w-48 h-28 sm:h-36 rounded-2xl bg-stone-800 border-2 border-stone-700 shadow-2xl overflow-hidden flex items-center justify-center">
               <video
                 ref={localVideoRef}
@@ -906,17 +331,17 @@ export default function VideoCallPage({
                 </div>
               )}
               <span className="absolute bottom-1.5 left-2 px-1.5 py-0.5 rounded bg-black/60 text-[10px] font-semibold">
-                You {screenSharing ? '(Screen)' : ''}
+                You {screenSharing ? '(Screen)' : cameraFacing === 'environment' ? '(Back)' : '(Front)'}
               </span>
             </div>
           </div>
 
-          {/* Bottom In-Call Controls Bar */}
-          <div className="px-4 py-4 bg-stone-900 border-t border-stone-800 flex flex-wrap items-center justify-center gap-3">
+          {/* Bottom Controls (Always Visible) */}
+          <div className="px-4 py-3 bg-stone-900 border-t border-stone-800 flex flex-wrap items-center justify-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={toggleMic}
-              className={`p-3.5 rounded-2xl border transition-colors cursor-pointer ${
+              className={`p-3 rounded-2xl border transition-colors cursor-pointer ${
                 micMuted
                   ? 'bg-rose-600 border-rose-500 text-white'
                   : 'bg-stone-800 border-stone-700 text-stone-200 hover:bg-stone-700'
@@ -929,7 +354,7 @@ export default function VideoCallPage({
             <button
               type="button"
               onClick={toggleCamera}
-              className={`p-3.5 rounded-2xl border transition-colors cursor-pointer ${
+              className={`p-3 rounded-2xl border transition-colors cursor-pointer ${
                 cameraOff
                   ? 'bg-rose-600 border-rose-500 text-white'
                   : 'bg-stone-800 border-stone-700 text-stone-200 hover:bg-stone-700'
@@ -939,11 +364,20 @@ export default function VideoCallPage({
               {cameraOff ? <VideoOff className="w-5 h-5" /> : <Video className="w-5 h-5" />}
             </button>
 
+            <button
+              type="button"
+              onClick={switchCamera}
+              className="p-3 rounded-2xl border bg-stone-800 border-stone-700 text-stone-200 hover:bg-stone-700 transition-colors cursor-pointer"
+              title="Switch Front / Back Camera"
+            >
+              <SwitchCamera className="w-5 h-5" />
+            </button>
+
             {serviceConfig?.entitlements?.allowScreenShare !== false && (
               <button
                 type="button"
                 onClick={toggleScreenShare}
-                className={`p-3.5 rounded-2xl border transition-colors cursor-pointer ${
+                className={`p-3 rounded-2xl border transition-colors cursor-pointer ${
                   screenSharing
                     ? 'bg-sky-600 border-sky-500 text-white'
                     : 'bg-stone-800 border-stone-700 text-stone-200 hover:bg-stone-700'
@@ -960,8 +394,8 @@ export default function VideoCallPage({
 
             <button
               type="button"
-              onClick={handleHangup}
-              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold shadow-lg cursor-pointer"
+              onClick={hangup}
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold shadow-lg cursor-pointer"
             >
               <PhoneOff className="w-5 h-5" />
               <span>End Call</span>
@@ -970,7 +404,7 @@ export default function VideoCallPage({
         </div>
       )}
 
-      {/* ================= MEMBER DIRECTORY FOR 1-TO-1 CALLS ================= */}
+      {/* ================= APPROVED CONNECTIONS DIRECTORY ================= */}
       {callState === 'idle' && (
         <div className="rounded-3xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 p-5 sm:p-6 shadow-xs space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -980,7 +414,7 @@ export default function VideoCallPage({
                 <span>Start a Video or Audio Call</span>
               </h2>
               <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-0.5">
-                Direct peer-to-peer WebRTC calls. Members must have the Video Call page open and available to receive a ring.
+                Only approved connections can call each other. Switching tabs keeps the call active in a floating overlay.
               </p>
             </div>
 
@@ -990,7 +424,7 @@ export default function VideoCallPage({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search members..."
+                placeholder="Search connections..."
                 className="w-full pl-9 pr-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-xs sm:text-sm focus:outline-none"
               />
             </div>
@@ -1004,13 +438,12 @@ export default function VideoCallPage({
           ) : filteredContacts.length === 0 ? (
             <div className="py-12 text-center text-xs sm:text-sm text-stone-500">
               <User className="w-8 h-8 text-stone-400 mx-auto mb-2" />
-              No workspace members match your search.
+              No connected members found. Approve a request in Connections first!
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredContacts.map((member) => {
                 const isAvailable = availableSet.has(Number(member.id));
-
                 return (
                   <div
                     key={member.id}
@@ -1058,7 +491,7 @@ export default function VideoCallPage({
                       <button
                         type="button"
                         disabled={!isAvailable}
-                        onClick={() => handleStartCall(member, 'audio')}
+                        onClick={() => startCall(member, 'audio')}
                         className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                       >
                         <Phone className="w-3.5 h-3.5 text-emerald-600" />
@@ -1068,7 +501,7 @@ export default function VideoCallPage({
                       <button
                         type="button"
                         disabled={!isAvailable}
-                        onClick={() => handleStartCall(member, 'video')}
+                        onClick={() => startCall(member, 'video')}
                         style={isAvailable ? { background: gradientCSS } : undefined}
                         className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-white bg-stone-400 dark:bg-stone-700 hover:opacity-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                       >
@@ -1082,36 +515,16 @@ export default function VideoCallPage({
             </div>
           )}
 
-          {/* Future Modularity Footer Note */}
           <div className="pt-3 border-t border-stone-100 dark:border-stone-800 flex items-center justify-between text-[11px] text-stone-400">
             <span className="inline-flex items-center gap-1">
               <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-              Isolated Service (`/video` namespace) — Governed by Role &amp; Subscription Plan
+              Persistent WebRTC Service (`/video`) — Survives Tab Switching
             </span>
             <span>
-              Plan: {(serviceConfig?.entitlements?.planName || serviceConfig?.entitlements?.plan || 'free').toUpperCase()}
+              Plan:{' '}
+              {(serviceConfig?.entitlements?.planName || serviceConfig?.entitlements?.plan || 'free').toUpperCase()}
             </span>
           </div>
-
-          {serviceConfig && serviceConfig.enabled === false && (
-            <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-bold text-amber-900 dark:text-amber-200">
-                  Video &amp; Audio Call is locked on your current plan ({serviceConfig.entitlements?.planName || 'Free Starter'})
-                </p>
-                <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
-                  Upgrade to Pro / Enterprise in Subscription Plans or request a custom service override from an Administrator.
-                </p>
-              </div>
-              <a
-                href="/subscription"
-                style={{ background: gradientCSS }}
-                className="px-4 py-2 rounded-xl text-white text-xs font-semibold shrink-0 text-center"
-              >
-                Upgrade Plan
-              </a>
-            </div>
-          )}
         </div>
       )}
     </div>

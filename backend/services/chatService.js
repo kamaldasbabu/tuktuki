@@ -1,5 +1,5 @@
 import { prisma } from '../prisma.js';
-
+import { getAcceptedPeerIds, canUsersCommunicate } from './connectionService.js';
 // ============================================================================
 // DTO FORMATTERS
 // ============================================================================
@@ -23,11 +23,13 @@ const mapMessageRow = (m) => ({
  */
 export async function getContactsWithSummary(currentUserId) {
   const uid = Number(currentUserId);
+  const acceptedPeerIds = await getAcceptedPeerIds(uid);
+  if (acceptedPeerIds.length === 0) return [];
 
   const [users, unreadGroups, recentMessages] = await Promise.all([
     prisma.user.findMany({
       where: {
-        id: { not: uid },
+        id: { in: acceptedPeerIds },
         status: 'active'
       },
       select: {
@@ -158,6 +160,13 @@ export async function saveMessage(senderId, receiverId, content) {
   if (!rid || sid === rid) {
     const err = new Error('Invalid recipient selected.');
     err.statusCode = 400;
+    throw err;
+  }
+
+  const access = await canUsersCommunicate(sid, rid);
+  if (!access.allowed) {
+    const err = new Error(access.reason);
+    err.statusCode = 403;
     throw err;
   }
 

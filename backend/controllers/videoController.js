@@ -1,6 +1,6 @@
 import { prisma } from '../prisma.js';
 import { resolveUserEntitlements } from '../services/rbacService.js';
-
+import { getAcceptedPeerIds } from '../services/connectionService.js';
 /**
  * GET /api/video/config
  * Resolves live subscription & custom-service entitlements for Video & Audio Calls.
@@ -50,9 +50,12 @@ export async function getVideoServiceConfig(req, res) {
 export async function listVideoContacts(req, res) {
   try {
     const uid = Number(req.user.id);
+    const acceptedPeerIds = await getAcceptedPeerIds(uid);
+    if (acceptedPeerIds.length === 0) return res.json([]);
+
     const users = await prisma.user.findMany({
       where: {
-        id: { not: uid },
+        id: { in: acceptedPeerIds },
         status: 'active'
       },
       select: {

@@ -204,7 +204,16 @@ export const api = {
 
   // Video & Audio Call Service (Isolated WebRTC Service)
   getVideoConfig: (opts) => cachedGet('/api/video/config', { ttl: 30000, ...opts }),
-  getVideoContacts: (opts) => cachedGet('/api/video/contacts', { ttl: 10000, ...opts })
+  getVideoContacts: (opts) => cachedGet('/api/video/contacts', { ttl: 10000, ...opts }),
+
+  // User Connections (Request / Approve / Remove / Block / Unblock)
+  getConnections: (opts) => cachedGet('/api/connections', { ttl: 5000, ...opts }),
+  sendConnectionRequest: (peerId) => mutate('POST', `/api/connections/request/${peerId}`),
+  respondConnectionRequest: (peerId, action) =>
+    mutate('PATCH', `/api/connections/respond/${peerId}`, { action }),
+  removeConnection: (peerId) => mutate('DELETE', `/api/connections/${peerId}`),
+  blockUser: (peerId) => mutate('POST', `/api/connections/block/${peerId}`),
+  unblockUser: (peerId) => mutate('POST', `/api/connections/unblock/${peerId}`)
 };
 
 export default api;
