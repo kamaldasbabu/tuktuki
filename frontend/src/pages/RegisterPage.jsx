@@ -65,6 +65,17 @@ export default function RegisterPage({
   const [city, setCity] = useState('');
   const [occupation, setOccupation] = useState('');
   const [role, setRole] = useState('user');
+  const [plans, setPlans] = useState([]);
+ 
+
+  React.useEffect(() => {
+    api
+      .getSubscriptionPlans()
+      .then((res) => {
+        if (Array.isArray(res?.plans)) setPlans(res.plans);
+      })
+      .catch(() => {});
+  }, []);
 
   // UI Control States
   const [showPass, setShowPass] = useState(false);
@@ -548,6 +559,67 @@ export default function RegisterPage({
                 </div>
               </div>
             </div>
+
+            {/* Subscription Plans Preview (All Users Get Pro Free For Now) */}
+              <div className="pt-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <label className="text-xs font-semibold text-stone-600 dark:text-stone-400">
+                    Plans &amp; Pricing (Pro included free by default)
+                  </label>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold uppercase">
+                    All plans free for now
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {(plans.length > 0
+                    ? plans
+                    : [
+                        { id: 'free', name: 'Free Starter', priceMonthly: 0 },
+                        { id: 'pro', name: 'Pro Personal OS', priceMonthly: 299 },
+                        { id: 'enterprise', name: 'Enterprise', priceMonthly: 999 }
+                      ]
+                  ).map((p) => {
+                    const isDefaultPro = p.id === 'pro';
+                    return (
+                      <div
+                        key={p.id}
+                        className={`p-3 rounded-2xl border text-xs ${
+                          isDefaultPro
+                            ? 'border-amber-500 bg-amber-50/70 dark:bg-amber-950/30 ring-1 ring-amber-400'
+                            : 'border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-800/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-bold truncate">{p.name}</span>
+                          {isDefaultPro && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500 text-white text-[9px] font-bold uppercase shrink-0">
+                              Default
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 flex items-baseline gap-1.5">
+                          <span
+                            className={`font-extrabold ${
+                              Number(p.priceMonthly) > 0
+                                ? 'line-through text-stone-400'
+                                : 'text-stone-900 dark:text-stone-100'
+                            }`}
+                          >
+                            ₹{p.priceMonthly}
+                          </span>
+                          {Number(p.priceMonthly) > 0 && (
+                            <span className="font-extrabold text-emerald-600 dark:text-emerald-400">
+                              ₹0
+                            </span>
+                          )}
+                          <span className="text-[10px] text-stone-500">/mo</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
 
             {/* Submit & Footer */}
             <div className="pt-2 space-y-3">

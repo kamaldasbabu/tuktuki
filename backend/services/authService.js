@@ -157,7 +157,7 @@ export async function registerUser({
       occupation: String(occupation || '').trim(),
       role: safeRole,
       status: 'active',
-      subscriptionPlan: safeRole === 'god' || safeRole === 'super_admin' ? 'enterprise' : 'free',
+      subscriptionPlan: safeRole === 'god' || safeRole === 'super_admin' ? 'enterprise' : 'pro',
       subscriptionStatus: 'active',
       lastLoginAt: new Date()
     }

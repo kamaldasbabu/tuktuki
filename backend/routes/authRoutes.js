@@ -12,10 +12,10 @@ const router = Router();
 // Public Auth Routes
 router.post('/register', authController.register);
 router.post('/login', authController.login);
+router.get('/plans', authController.listPlans);
 
 // Authenticated User Profile & Subscription Plans
 router.get('/me', requireAuth, authController.me);
-router.get('/plans', requireAuth, authController.listPlans);
 router.post('/subscription', requireAuth, authController.selectSubscriptionPlan);
 
 // Admin+ Directory & User Governance (admin, super_admin, god)

@@ -64,7 +64,12 @@ export default function SubscriptionPage({
         localStorage.setItem('lifelog_user', JSON.stringify(res.user));
         if (setUser) setUser(res.user);
       }
-      toast(`Switched to ${plan.name}!`);
+      toast(
+        res?.message ||
+          (Number(plan.priceMonthly) > 0
+            ? `All plans are free for now! Enjoy ${plan.name} at ₹0/mo.`
+            : `Switched to ${plan.name}!`)
+      );
     } catch (err) {
       toast(`Plan switch failed: ${err.message}`);
     } finally {
@@ -132,8 +137,26 @@ export default function SubscriptionPage({
                   </div>
 
                   <div>
-                    <span className="text-3xl font-extrabold">₹{plan.priceMonthly}</span>
-                    <span className="text-xs text-stone-500"> / month</span>
+                    <div className="flex items-baseline gap-2">
+                      <span
+                        className={`text-3xl font-extrabold ${
+                          Number(plan.priceMonthly) > 0 ? 'line-through text-stone-400 text-2xl' : ''
+                        }`}
+                      >
+                        ₹{plan.priceMonthly}
+                      </span>
+                      {Number(plan.priceMonthly) > 0 && (
+                        <span className="text-3xl font-extrabold text-emerald-600 dark:text-emerald-400">
+                          ₹0
+                        </span>
+                      )}
+                      <span className="text-xs text-stone-500">/ month</span>
+                    </div>
+                    {Number(plan.priceMonthly) > 0 && (
+                      <span className="inline-block mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">
+                        Free for now (Billing coming later)
+                      </span>
+                    )}
                   </div>
 
                   <p className="text-xs text-stone-500 dark:text-stone-400">{plan.description}</p>
@@ -173,7 +196,9 @@ export default function SubscriptionPage({
                     : isCurrent
                     ? 'Current Plan'
                     : switchingPlanId === plan.id
-                    ? 'Updating...'
+                    ? 'Activating...'
+                    : Number(plan.priceMonthly) > 0
+                    ? `Get ${plan.name} (Free for now)`
                     : `Switch to ${plan.name}`}
                 </button>
               </div>

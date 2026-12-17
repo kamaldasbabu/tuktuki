@@ -104,8 +104,21 @@ export async function selectSubscriptionPlan(req, res) {
   try {
     const { planId } = req.body || {};
     if (!planId) return res.status(400).json({ error: 'planId is required.' });
+
+    const plans = await rbacService.getAllSubscriptionPlans();
+    const targetPlan = plans.find((p) => p.id === String(planId));
+    const isPaid = targetPlan && Number(targetPlan.priceMonthly) > 0;
+
+    // All plans are free for now — still assign the plan so users keep full access
+    // When billing is enabled later, trigger your payment gateway here before changing plan.
     const updatedUser = await authService.changeOwnSubscription(req.user.id, planId);
-    res.json({ user: updatedUser });
+    res.json({
+      user: updatedUser,
+      billingEnabled: false,
+      message: isPaid
+        ? `All plans are free for now! You have been granted ${targetPlan.name} at ₹0/mo — pricing will be enabled later.`
+        : `Switched to ${targetPlan?.name || planId}.`
+    });
   } catch (err) {
     res.status(err.statusCode || 500).json({ error: err.message });
   }

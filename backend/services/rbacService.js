@@ -137,7 +137,10 @@ export async function getAllSubscriptionPlans() {
     description: p.description || '',
     services: p.services || DEFAULT_PLAN_SERVICES[p.id] || DEFAULT_PLAN_SERVICES.free,
     limits: p.limits || {},
-    isActive: Boolean(p.isActive)
+    isActive: Boolean(p.isActive),
+    // Ready to toggle off when payment gateway is enabled later
+    billingEnabled: false,
+    promoLabel: Number(p.priceMonthly) > 0 ? 'Free for now' : 'Always free'
   }));
 }
 
