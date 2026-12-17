@@ -340,6 +340,19 @@ function AppShell() {
       }
     };
 
+    const handleGovernanceUpdated = async () => {
+      try {
+        clearApiCache();
+        const data = await api.getMe({ force: true });
+        if (data?.user) {
+          setUser(data.user);
+          localStorage.setItem('lifelog_user', JSON.stringify(data.user));
+        }
+      } catch (err) {
+        console.error('Failed to refresh entitlements:', err);
+      }
+    };
+
     if (socket.connected) {
       handleSocketConnect();
     }
@@ -347,11 +360,13 @@ function AppShell() {
     socket.on('connect', handleSocketConnect);
     socket.on('chat:presence', handlePresence);
     socket.on('chat:message', handleGlobalMessage);
+    socket.on('governance:updated', handleGovernanceUpdated);
 
     return () => {
       socket.off('connect', handleSocketConnect);
       socket.off('chat:presence', handlePresence);
       socket.off('chat:message', handleGlobalMessage);
+      socket.off('governance:updated', handleGovernanceUpdated);
     };
   }, [isAuthenticated, token, user?.id, location.pathname]);
 

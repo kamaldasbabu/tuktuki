@@ -127,6 +127,14 @@ export async function listUsers(_req, res) {
 export async function updateUserAdmin(req, res) {
   try {
     const updated = await authService.updateUserGovernance(req.user, req.params.id, req.body || {});
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`user:${updated.id}`).emit('governance:updated', {
+        scope: 'user',
+        userId: updated.id,
+        at: new Date().toISOString()
+      });
+    }
     res.json(updated);
   } catch (err) {
     res.status(err.statusCode || 500).json({ error: err.message });
@@ -149,6 +157,14 @@ export async function getGovernanceOverview(_req, res) {
 export async function updatePlanConfig(req, res) {
   try {
     const updated = await rbacService.updateSubscriptionPlan(req.params.planId, req.body || {});
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('governance:updated', {
+        scope: 'plan',
+        planId: updated.id,
+        at: new Date().toISOString()
+      });
+    }
     res.json(updated);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -158,6 +174,14 @@ export async function updatePlanConfig(req, res) {
 export async function updateGlobalServices(req, res) {
   try {
     const updated = await rbacService.updateGlobalServiceFlags(req.body || {});
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('governance:updated', {
+        scope: 'global',
+        globalServices: updated,
+        at: new Date().toISOString()
+      });
+    }
     res.json(updated);
   } catch (err) {
     res.status(500).json({ error: err.message });
