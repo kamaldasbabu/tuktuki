@@ -77,6 +77,7 @@ export function VideoCallProvider({
   const [cameraOff, setCameraOff] = useState(false);
   const [cameraFacing, setCameraFacing] = useState('user'); // 'user' (front) | 'environment' (back)
   const [screenSharing, setScreenSharing] = useState(false);
+  const [streamVersion, setStreamVersion] = useState(0);
   const [remoteMediaState, setRemoteMediaState] = useState({
     micMuted: false,
     cameraOff: false,
@@ -103,11 +104,20 @@ export function VideoCallProvider({
   }, [callState]);
 
   const attachStreamsToElement = useCallback((localEl, remoteEl) => {
-    if (localEl && (screenStreamRef.current || localStreamRef.current)) {
-      localEl.srcObject = screenStreamRef.current || localStreamRef.current;
+    const activeLocal = screenStreamRef.current || localStreamRef.current;
+    if (localEl && activeLocal) {
+      if (localEl.srcObject !== activeLocal) {
+        localEl.srcObject = activeLocal;
+      }
+      localEl.muted = true;
+      localEl.play?.().catch(() => {});
     }
     if (remoteEl && remoteStreamRef.current) {
-      remoteEl.srcObject = remoteStreamRef.current;
+      if (remoteEl.srcObject !== remoteStreamRef.current) {
+        remoteEl.srcObject = remoteStreamRef.current;
+      }
+      remoteEl.muted = false;
+      remoteEl.play?.().catch(() => {});
     }
   }, []);
 
@@ -118,7 +128,7 @@ export function VideoCallProvider({
     if (!isOnVideoPage && callState !== 'idle') {
       attachStreamsToElement(overlayLocalVideoRef.current, overlayRemoteVideoRef.current);
     }
-  }, [isOnVideoPage, callState, cameraOff, screenSharing, attachStreamsToElement]);
+  }, [isOnVideoPage, callState, cameraOff, screenSharing, streamVersion, attachStreamsToElement]);
 
   // Load config when authenticated
   useEffect(() => {
@@ -155,6 +165,7 @@ export function VideoCallProvider({
     setMicMuted(false);
     setCameraOff(false);
     setScreenSharing(false);
+    setStreamVersion(0);
     setRemoteMediaState({ micMuted: false, cameraOff: false, screenSharing: false });
   }, []);
 
@@ -176,6 +187,7 @@ export function VideoCallProvider({
       localStreamRef.current = stream;
       setMicMuted(false);
       setCameraOff(requestedType !== 'video');
+      setStreamVersion((v) => v + 1);
       return stream;
     } catch (err) {
       if (requestedType === 'video') {
@@ -184,6 +196,7 @@ export function VideoCallProvider({
         setCallType('audio');
         setMicMuted(false);
         setCameraOff(true);
+        setStreamVersion((v) => v + 1);
         notify('Camera unavailable — switched to Audio Call.');
         return audioOnly;
       }
@@ -213,7 +226,9 @@ export function VideoCallProvider({
         }
         if (overlayRemoteVideoRef.current) {
           overlayRemoteVideoRef.current.srcObject = remoteStreamRef.current;
+          overlayRemoteVideoRef.current.play?.().catch(() => {});
         }
+        setStreamVersion((v) => v + 1);
       };
 
       pc.onicecandidate = (event) => {
@@ -226,8 +241,10 @@ export function VideoCallProvider({
       };
 
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'connected') setCallState('connected');
-        else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        if (pc.connectionState === 'connected') {
+          setCallState('connected');
+          setStreamVersion((v) => v + 1);
+        } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
           notify('Call connection closed.');
           cleanupCallResources();
         }
@@ -521,6 +538,7 @@ export function VideoCallProvider({
 
       setCameraFacing(nextFacing);
       setCameraOff(false);
+      setStreamVersion((v) => v + 1);
       notify(`Switched to ${nextFacing === 'user' ? 'Front' : 'Back'} Camera`);
     } catch {
       notify('Alternate camera not available on this device.');
@@ -536,6 +554,7 @@ export function VideoCallProvider({
       const sender = pcRef.current.getSenders().find((s) => s.track?.kind === 'video');
       if (sender && camTrack) await sender.replaceTrack(camTrack);
       setScreenSharing(false);
+      setStreamVersion((v) => v + 1);
       getVideoSocket()?.emit('video:media_state', {
         targetUserId: activePeer.id,
         micMuted,
@@ -551,6 +570,7 @@ export function VideoCallProvider({
       const sender = pcRef.current.getSenders().find((s) => s.track?.kind === 'video');
       if (sender) await sender.replaceTrack(screenTrack);
       setScreenSharing(true);
+      setStreamVersion((v) => v + 1);
       getVideoSocket()?.emit('video:media_state', {
         targetUserId: activePeer.id,
         micMuted,
@@ -583,6 +603,7 @@ export function VideoCallProvider({
     cameraOff,
     cameraFacing,
     screenSharing,
+    streamVersion,
     remoteMediaState,
     startCall,
     acceptIncomingCall,

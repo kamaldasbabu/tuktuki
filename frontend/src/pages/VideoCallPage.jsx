@@ -64,6 +64,7 @@ export default function VideoCallPage({
     cameraOff,
     cameraFacing,
     screenSharing,
+    streamVersion,
     remoteMediaState,
     startCall,
     acceptIncomingCall,
@@ -83,10 +84,10 @@ export default function VideoCallPage({
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
 
-  // Re-attach live global streams whenever this page mounts or camera/screen state changes
+  // Re-attach live global streams whenever this page mounts, tracks arrive, or camera/screen state changes
   useEffect(() => {
     attachStreamsToElement(localVideoRef.current, remoteVideoRef.current);
-  }, [callState, cameraOff, screenSharing, cameraFacing, attachStreamsToElement]);
+  }, [callState, cameraOff, screenSharing, cameraFacing, streamVersion, attachStreamsToElement]);
 
   const loadVideoDirectory = useCallback(
     async (force = false) => {
